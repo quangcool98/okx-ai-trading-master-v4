@@ -1,0 +1,61 @@
+"""Reconnectable read-only OKX public WebSocket stream."""
+from __future__ import annotations
+import asyncio, json, time
+from collections.abc import AsyncIterator, Callable
+from typing import Any
+
+PUBLIC_WS_URL = "wss://ws.okx.com:8443/ws/v5/public"
+ALLOWED_CHANNELS = {"tickers", "trades", "books", "books5"}
+
+def subscription_args(inst_id: str, channels: tuple[str, ...]) -> list[dict[str, str]]:
+    if not inst_id or not inst_id.strip():
+        raise ValueError("inst_id is required")
+    if not channels or any(channel not in ALLOWED_CHANNELS for channel in channels):
+        raise ValueError("unsupported or empty public channel list")
+    return [{"channel": channel, "instId": inst_id} for channel in dict.fromkeys(channels)]
+
+def decode_message(raw: str | bytes) -> dict[str, Any]:
+    try:
+        payload = json.loads(raw)
+    except (TypeError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("invalid OKX WebSocket JSON") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("OKX WebSocket message must be an object")
+    if payload.get("event") == "error":
+        raise RuntimeError(f"OKX subscription error {payload.get('code', 'unknown')}: {payload.get('msg', '')}")
+    return payload
+
+async def stream_public(inst_id: str, channels: tuple[str, ...] = ("tickers", "trades", "books5"),
+                        *, url: str = PUBLIC_WS_URL, connect: Callable[..., Any] | None = None,
+                        max_retries: int | None = None, base_backoff: float = 1.0) -> AsyncIterator[dict[str, Any]]:
+    """Yield public frames with provenance and capped reconnect backoff."""
+    if not url.startswith("wss://"):
+        raise ValueError("public WebSocket URL must use wss://")
+    if base_backoff < 0:
+        raise ValueError("base_backoff cannot be negative")
+    args = subscription_args(inst_id, channels)
+    if connect is None:
+        try:
+            from websockets.asyncio.client import connect as ws_connect
+        except ImportError as exc:
+            raise RuntimeError("install websockets to enable public streaming") from exc
+        connect = ws_connect
+    failures = 0
+    while max_retries is None or failures <= max_retries:
+        try:
+            async with connect(url, ping_interval=20, ping_timeout=20, close_timeout=5) as socket:
+                await socket.send(json.dumps({"op": "subscribe", "args": args}))
+                failures = 0
+                async for raw in socket:
+                    payload = decode_message(raw)
+                    if payload.get("event") in {"subscribe", "pong"}:
+                        continue
+                    yield {"source": "okx_public_websocket", "received_at_ms": time.time_ns() // 1_000_000,
+                           "payload": payload}
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            failures += 1
+            if max_retries is not None and failures > max_retries:
+                raise
+            await asyncio.sleep(min(base_backoff * (2 ** (failures - 1)), 30.0))
