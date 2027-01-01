@@ -9,6 +9,8 @@ from typing import Any
 
 PUBLIC_WS_URL = "wss://ws.okx.com:8443/ws/v5/public"
 ALLOWED_CHANNELS = {"tickers", "trades", "books", "books5"}
+IDLE_TIMEOUT_SECONDS = 25
+PONG_TIMEOUT_SECONDS = 10
 
 
 def subscription_args(inst_id: str, channels: tuple[str, ...]) -> list[dict[str, str]]:
@@ -33,6 +35,21 @@ def decode_message(raw: str | bytes) -> dict[str, Any]:
     return payload
 
 
+async def _iter_frames(socket: Any) -> AsyncIterator[str | bytes]:
+    """Apply OKX's application-level text ping/pong keepalive."""
+    while True:
+        try:
+            raw = await asyncio.wait_for(socket.recv(), timeout=IDLE_TIMEOUT_SECONDS)
+        except asyncio.TimeoutError:
+            await socket.send("ping")
+            raw = await asyncio.wait_for(socket.recv(), timeout=PONG_TIMEOUT_SECONDS)
+            if raw == "pong":
+                continue
+        if raw == "pong":
+            continue
+        yield raw
+
+
 async def stream_public(
     inst_id: str,
     channels: tuple[str, ...] = ("tickers", "trades", "books5"),
@@ -44,8 +61,8 @@ async def stream_public(
 ) -> AsyncIterator[dict[str, Any]]:
     """Yield public frames with provenance and capped reconnect backoff.
 
-    max_retries=0 is useful for bounded sessions and tests: one connection
-    attempt is made and a clean server close ends the iterator.
+    max_retries=0 makes one bounded connection attempt. Long-running callers
+    reconnect after clean closes and errors with exponential backoff capped at 30s.
     """
     if not url.startswith("wss://"):
         raise ValueError("public WebSocket URL must use wss://")
@@ -64,9 +81,9 @@ async def stream_public(
     failures = 0
     while max_retries is None or failures <= max_retries:
         try:
-            async with connect(url, ping_interval=20, ping_timeout=20, close_timeout=5) as socket:
+            async with connect(url, ping_interval=None, close_timeout=5) as socket:
                 await socket.send(json.dumps({"op": "subscribe", "args": args}))
-                async for raw in socket:
+                async for raw in _iter_frames(socket):
                     payload = decode_message(raw)
                     if payload.get("event") in {"subscribe", "pong"}:
                         continue
@@ -75,8 +92,6 @@ async def stream_public(
                         "received_at_ms": time.time_ns() // 1_000_000,
                         "payload": payload,
                     }
-            # A clean close is still a disconnect. Bounded callers should finish;
-            # long-running callers reconnect with the same backoff as errors.
             if max_retries == 0:
                 return
             failures += 1
