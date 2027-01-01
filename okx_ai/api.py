@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, WebSocket
 
 from .okx_public import OKXPublicError, OKXPublicREST
 
@@ -68,7 +68,7 @@ def funding(inst_id: str) -> dict[str, Any]:
 
 
 @app.websocket("/ws/market/{inst_id}")
-async def market_stream(websocket, inst_id: str, channels: str = "tickers,trades,books5") -> None:
+async def market_stream(websocket: WebSocket, inst_id: str, channels: str = "tickers,trades,books5") -> None:
     """Browser-facing relay for public OKX streams only."""
     from .okx_ws import stream_public
     await websocket.accept()
