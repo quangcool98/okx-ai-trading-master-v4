@@ -83,24 +83,26 @@ def paper_ledger_snapshot() -> dict[str, Any]:
 
 @app.get("/api/paper/risk")
 def paper_risk_status(proposed_risk_amount: float = Query(default=0.0, ge=0.0)) -> dict[str, Any]:
-    """Read-only risk preview. Missing trusted baselines intentionally block approval."""
-    snapshot = _call(lambda: get_paper_ledger().snapshot())
-    equity = snapshot["equity_before_unrealized"]
+    """Read-only risk preview using complete, persisted UTC realized-PnL history."""
+    ledger = get_paper_ledger()
+    context = _call(lambda: ledger.risk_context())
+    equity = context["realized_equity"]
     if equity <= 0:
         return {
             "mode": "paper", "decision": "blocked", "reason": "positive_equity_baseline_unavailable",
-            "entry_approval": False, "execution": "disabled",
+            "entry_approval": False, "execution": "disabled", "risk_context": context,
             "checks": [{"name": "equity", "status": "unavailable",
                         "reason": "configure_positive_paper_initial_equity"}],
         }
     metrics = RiskMetrics(
         equity=equity,
-        peak_equity=None,
-        realized_day_pnl=None,
-        open_positions=len(snapshot["open_positions"]),
+        peak_equity=context["realized_equity_high_water_mark"],
+        realized_day_pnl=context["realized_day_pnl"],
+        open_positions=context["open_positions"],
         proposed_risk_amount=proposed_risk_amount,
     )
-    return _call(lambda: assess_paper_risk(metrics))
+    result = _call(lambda: assess_paper_risk(metrics))
+    return result | {"risk_context": context, "execution": "disabled"}
 
 
 @app.get("/api/paper/equity")
