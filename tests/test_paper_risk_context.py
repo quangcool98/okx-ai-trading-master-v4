@@ -51,6 +51,20 @@ class PaperRiskContextTests(unittest.TestCase):
         self.assertEqual(context["realized_day_pnl"], 0.0)
         self.assertEqual(context["realized_equity"], 100.0)
         self.assertEqual(context["realized_equity_high_water_mark"], 100.0)
+        # The position was open at the historical cutoff because its exit was later.
+        self.assertEqual(context["open_positions"], 1)
+
+    def test_as_of_excludes_later_entry_from_open_position_count(self):
+        self.ledger.open_position("BTC-USDT-SWAP", "long", 1, 10, 0)
+        with self.ledger._db() as db:
+            db.execute(
+                "UPDATE ledger_events SET occurred_at=? WHERE event_type='paper_entry'",
+                ("2027-01-03T00:00:00+00:00",),
+            )
+        context = self.ledger.risk_context(
+            datetime(2027, 1, 2, 23, 59, tzinfo=timezone.utc)
+        )
+        self.assertEqual(context["open_positions"], 0)
 
 
 if __name__ == "__main__":
