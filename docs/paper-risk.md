@@ -26,3 +26,13 @@ Run tests:
 ```bash
 python -m unittest tests.test_paper_risk -v
 ```
+
+
+## Read-only API preview
+
+`GET /api/paper/risk?proposed_risk_amount=...` exposes a read-only preview of the PAPER risk gate. It reads the
+local ledger equity and open-position count. Until trusted daily realized PnL
+and an equity high-water mark are persisted, the response deliberately remains
+blocked with `entry_approval=false`. If PAPER initial equity is zero or
+unset, it also blocks with `positive_equity_baseline_unavailable`. This
+endpoint does not create, submit, or prepare an order.
