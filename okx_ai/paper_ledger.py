@@ -163,17 +163,16 @@ class PaperLedger:
             if initial_row is None:
                 raise LedgerError("initial equity baseline missing")
             initial = float(initial_row["value"])
-            open_count = db.execute(
-                "SELECT COUNT(*) AS n FROM positions WHERE status='open'"
-            ).fetchone()["n"]
             rows = db.execute(
-                "SELECT event_id,occurred_at,payload FROM ledger_events "
-                "WHERE event_type='paper_exit' ORDER BY occurred_at,event_id"
+                "SELECT event_id,event_type,occurred_at,payload FROM ledger_events "
+                "WHERE event_type IN ('paper_entry','paper_exit') "
+                "ORDER BY occurred_at,event_id"
             ).fetchall()
 
         realized_total = 0.0
         daily_realized = 0.0
         high_water = initial
+        active_positions: set[str] = set()
         for row in rows:
             try:
                 occurred = datetime.fromisoformat(row["occurred_at"].replace("Z", "+00:00"))
@@ -181,19 +180,28 @@ class PaperLedger:
                     raise ValueError("naive timestamp")
                 occurred = occurred.astimezone(timezone.utc)
                 payload = json.loads(row["payload"])
-                pnl = payload["net_pnl"]
-                if isinstance(pnl, bool) or not isinstance(pnl, (int, float)) or not math.isfinite(pnl):
-                    raise ValueError("invalid net_pnl")
+                position_id = payload["position_id"]
+                if not isinstance(position_id, str) or not position_id:
+                    raise ValueError("invalid position_id")
+                pnl = None
+                if row["event_type"] == "paper_exit":
+                    pnl = payload["net_pnl"]
+                    if isinstance(pnl, bool) or not isinstance(pnl, (int, float)) or not math.isfinite(pnl):
+                        raise ValueError("invalid net_pnl")
             except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
-                raise LedgerError(f"invalid PAPER exit event {row['event_id']}") from exc
-            # An explicit as_of query must never include later ledger events.
-            # Validate the event first, then exclude it from all aggregates.
+                raise LedgerError(f"invalid PAPER event {row['event_id']}") from exc
+            # Reconstruct position state only from events visible at the cutoff.
             if occurred > instant:
                 continue
+            if row["event_type"] == "paper_entry":
+                active_positions.add(position_id)
+                continue
+            active_positions.discard(position_id)
             realized_total += float(pnl)
             high_water = max(high_water, initial + realized_total)
             if occurred.date() == instant.date():
                 daily_realized += float(pnl)
+        open_count = len(active_positions)
 
         return {
             "mode": "paper",
