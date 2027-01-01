@@ -30,8 +30,14 @@ class Position:
     opened_at: str
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _iso(value: datetime) -> str:
+    if value.tzinfo is None:
+        raise LedgerError("as_of must be timezone-aware")
+    return value.astimezone(timezone.utc).isoformat()
 
 
 class PaperLedger:
@@ -74,7 +80,7 @@ class PaperLedger:
     @staticmethod
     def _event(db: sqlite3.Connection, event_type: str, payload: dict) -> None:
         db.execute("INSERT INTO ledger_events VALUES (?,?,?,?)",
-                   (uuid.uuid4().hex, event_type, _now(), json.dumps(payload, sort_keys=True)))
+                   (uuid.uuid4().hex, event_type, _iso(_now()), json.dumps(payload, sort_keys=True)))
 
     @staticmethod
     def _positive(name: str, value: float) -> float:
@@ -93,7 +99,7 @@ class PaperLedger:
         qty, price = self._positive("quantity", quantity), self._positive("entry_price", entry_price)
         fee_rate = self._fee_rate(fee_rate)
         fee = qty * price * fee_rate
-        position = Position(uuid.uuid4().hex, instrument, side, qty, price, fee, _now())
+        position = Position(uuid.uuid4().hex, instrument, side, qty, price, fee, _iso(_now()))
         with self._db() as db:
             db.execute("INSERT INTO positions VALUES (?,?,?,?,?,?,?, 'open')",
                        (position.position_id, instrument, side, qty, price, fee, position.opened_at))
@@ -128,7 +134,7 @@ class PaperLedger:
                       "entry_price": row["entry_price"], "exit_price": price,
                       "gross_pnl": gross, "entry_fee": row["entry_fee"],
                       "exit_fee": exit_fee, "net_pnl": net, "mode": "paper",
-                      "closed_at": _now()}
+                      "closed_at": _iso(_now())}
             self._event(db, "paper_exit", result)
             return result
 
@@ -143,6 +149,62 @@ class PaperLedger:
         return [{"event_id": r["event_id"], "event_type": r["event_type"],
                  "occurred_at": r["occurred_at"], "payload": json.loads(r["payload"]),
                  "source": "local_paper_ledger"} for r in rows]
+
+    def risk_context(self, as_of: datetime | None = None) -> dict:
+        """Derive UTC daily realized PnL and realized-equity high-water mark from all ledger exits."""
+        instant = as_of or _now()
+        if instant.tzinfo is None:
+            raise LedgerError("as_of must be timezone-aware")
+        instant = instant.astimezone(timezone.utc)
+        with self._db() as db:
+            initial_row = db.execute(
+                "SELECT value FROM ledger_meta WHERE key='initial_equity'"
+            ).fetchone()
+            if initial_row is None:
+                raise LedgerError("initial equity baseline missing")
+            initial = float(initial_row["value"])
+            open_count = db.execute(
+                "SELECT COUNT(*) AS n FROM positions WHERE status='open'"
+            ).fetchone()["n"]
+            rows = db.execute(
+                "SELECT event_id,occurred_at,payload FROM ledger_events "
+                "WHERE event_type='paper_exit' ORDER BY occurred_at,event_id"
+            ).fetchall()
+
+        realized_total = 0.0
+        daily_realized = 0.0
+        high_water = initial
+        for row in rows:
+            try:
+                occurred = datetime.fromisoformat(row["occurred_at"].replace("Z", "+00:00"))
+                if occurred.tzinfo is None:
+                    raise ValueError("naive timestamp")
+                occurred = occurred.astimezone(timezone.utc)
+                payload = json.loads(row["payload"])
+                pnl = payload["net_pnl"]
+                if isinstance(pnl, bool) or not isinstance(pnl, (int, float)) or not math.isfinite(pnl):
+                    raise ValueError("invalid net_pnl")
+            except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+                raise LedgerError(f"invalid PAPER exit event {row['event_id']}") from exc
+            realized_total += float(pnl)
+            high_water = max(high_water, initial + realized_total)
+            if occurred.date() == instant.date():
+                daily_realized += float(pnl)
+
+        return {
+            "mode": "paper",
+            "as_of": instant.isoformat(),
+            "timezone": "UTC",
+            "initial_equity": initial,
+            "realized_net_pnl": realized_total,
+            "realized_day_pnl": daily_realized,
+            "realized_equity": initial + realized_total,
+            "realized_equity_high_water_mark": high_water,
+            "open_positions": int(open_count),
+            "source": "local_paper_ledger",
+            "provenance": "All persisted paper_exit events; daily bucket is UTC; excludes unrealized PnL.",
+            "complete": True,
+        }
 
     def snapshot(self) -> dict:
         with self._db() as db:
