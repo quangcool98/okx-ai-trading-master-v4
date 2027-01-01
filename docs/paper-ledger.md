@@ -1,19 +1,13 @@
-# PAPER ledger
+# PAPER ledger read API
 
-`okx_ai.paper_ledger.PaperLedger` is a local SQLite audit ledger for simulated positions only.
+The SQLite ledger is local to the process host. Configure optional environment variables:
+- `PAPER_DB_PATH` (default: `/tmp/okx-v4-paper.sqlite3`)
+- `PAPER_INITIAL_EQUITY` (default: `0`, used only when the ledger is first created)
 
-It does not connect to OKX, fetch prices, calculate executable fills, or submit orders. The caller supplies an assumed entry/exit price and quantity; the ledger records those assumptions as PAPER events. Fees are estimated as `quantity * price * fee_rate` on both entry and exit. Funding, slippage, partial fills, contract multipliers and mark-price valuation are not modeled yet.
+Read-only routes:
+- `GET /api/paper/ledger` returns initial equity, realized net PnL, open positions and event count.
+- `GET /api/paper/events?limit=100` returns the newest audit events (1–1000).
 
-Example:
+These routes do not open or close positions. Ledger fill methods remain internal Python methods requiring caller-supplied simulated prices; there is no HTTP trade route and no OKX private API integration. The reported equity excludes unrealized PnL because a verified mark-price valuation service has not yet been implemented. Fees are caller-configured estimates; funding, slippage, contract face value and partial fills are not modeled.
 
-```python
-from okx_ai.paper_ledger import PaperLedger
-
-ledger = PaperLedger("/var/data/v4-paper.sqlite3", initial_equity=100.0)
-position = ledger.open_position("BTC-USDT-SWAP", "long", 0.001, 90000.0)
-closed = ledger.close_position(position.position_id, 90500.0)
-print(closed["net_pnl"])
-print(ledger.snapshot())
-```
-
-The ledger is intentionally not exposed as an HTTP order endpoint. It has no LIVE mode or exchange credentials. Do not treat caller-supplied prices as exchange-confirmed fills.
+For durable production hosting, configure a persistent disk and set `PAPER_DB_PATH` to a path on that disk. No deployment or paid service is configured by this change.
