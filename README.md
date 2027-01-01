@@ -17,6 +17,7 @@ An actively developed, PAPER-only trading research command center. The product t
 - `okx_ai.okx_ws`: public market WebSocket subscriptions with bounded reconnect, application ping/pong, source tags and separate public/business endpoints.
 - `okx_ai.agents`: deterministic data-quality, liquidity and momentum research votes. Votes are research-only and do not execute trades.
 - `okx_ai.paper_ledger.PaperLedger`: SQLite PAPER entry/exit accounting, fees, realized net PnL and auditable events. It accepts caller-supplied prices and quantities; it does not yet model contract face value, lot size, slippage or funding.
+- `okx_ai.risk.assess_paper_risk`: deterministic fail-closed PAPER risk assessment for proposed risk, daily realized loss, drawdown and open-position count. Missing daily-PnL or equity high-water-mark baselines block approval. This is not yet wired to execution.
 - `okx_ai.api`: FastAPI read-only market endpoints, browser market stream relay, and `GET /api/paper/ledger` plus `GET /api/paper/events`.
 - `dashboard/index.html`: detailed responsive command-center scaffold with public market views and explicit unavailable-data states.
 - `.github/workflows/tests.yml`: Python compilation and unit tests on branch pushes and pull requests.
@@ -39,7 +40,7 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 
 ## Remaining milestones
 
-- Risk Supervisor and validated PAPER execution orchestration.
+- Integrate the new fail-closed Risk Supervisor with a validated PAPER execution orchestration and trusted daily-PnL / equity high-water-mark inputs.
 - Contract-aware sizing, fees, funding and conservative slippage model.
 - Equity curve with marked-to-market unrealized PnL from fresh public prices.
 - Event stream covering scan, signal, agent votes, risk decisions and PAPER entries/exits.
