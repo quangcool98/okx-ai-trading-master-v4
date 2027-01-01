@@ -1,14 +1,19 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from fastapi import HTTPException
+
+from okx_ai import api
 from okx_ai.paper_ledger import LedgerError, PaperLedger
 
 
 class PaperLedgerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.ledger = PaperLedger(Path(self.tmp.name) / "paper.sqlite3", 100.0)
+        self.path = Path(self.tmp.name) / "paper.sqlite3"
+        self.ledger = PaperLedger(self.path, 100.0)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -31,8 +36,9 @@ class PaperLedgerTests(unittest.TestCase):
         self.assertEqual(result["net_pnl"], 100)
 
     def test_rejects_invalid_values_and_double_close(self):
-        with self.assertRaises(LedgerError):
-            self.ledger.open_position("BTC-USDT-SWAP", "long", 0, 100)
+        for bad in (0, float("nan"), float("inf")):
+            with self.assertRaises(LedgerError):
+                self.ledger.open_position("BTC-USDT-SWAP", "long", bad, 100)
         pos = self.ledger.open_position("BTC-USDT-SWAP", "long", 1, 100, 0)
         self.ledger.close_position(pos.position_id, 101, 0)
         with self.assertRaises(LedgerError):
@@ -40,15 +46,54 @@ class PaperLedgerTests(unittest.TestCase):
 
     def test_event_audit_and_open_position_survive_reopen(self):
         pos = self.ledger.open_position("BTC-USDT-SWAP", "long", 0.1, 100, 0)
-        reopened = PaperLedger(Path(self.tmp.name) / "paper.sqlite3", 999)
+        reopened = PaperLedger(self.path, 999)
         snap = reopened.snapshot()
         self.assertEqual(snap["initial_equity"], 100)
         self.assertEqual(snap["event_count"], 2)
         self.assertEqual(snap["open_positions"][0]["position_id"], pos.position_id)
+        self.assertEqual([e["event_type"] for e in reopened.events(10)],
+                         ["paper_entry", "ledger_initialized"])
 
     def test_rejects_invalid_initial_equity(self):
-        with self.assertRaises(LedgerError):
-            PaperLedger(Path(self.tmp.name) / "bad.sqlite3", -1)
+        for bad in (-1, float("nan"), float("inf")):
+            with self.assertRaises(LedgerError):
+                PaperLedger(Path(self.tmp.name) / "bad.sqlite3", bad)
+
+    def test_events_limit_validation(self):
+        for bad in (0, 1001, True):
+            with self.assertRaises(LedgerError):
+                self.ledger.events(bad)
+
+
+class PaperReadAPItests(unittest.TestCase):
+    def test_snapshot_endpoint_is_read_only_and_marks_paper_source(self):
+        ledger = PaperLedger(Path(tempfile.mkdtemp()) / "api.sqlite3", 25)
+        with patch.object(api, "get_paper_ledger", return_value=ledger):
+            result = api.paper_ledger_snapshot()
+        self.assertEqual(result["mode"], "paper")
+        self.assertEqual(result["initial_equity"], 25)
+        self.assertEqual(result["source"], "local_paper_ledger")
+
+    def test_event_endpoint_returns_auditable_events(self):
+        ledger = PaperLedger(Path(tempfile.mkdtemp()) / "events.sqlite3", 25)
+        with patch.object(api, "get_paper_ledger", return_value=ledger):
+            result = api.paper_ledger_events(10)
+        self.assertEqual(result["mode"], "paper")
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["events"][0]["event_type"], "ledger_initialized")
+
+    def test_invalid_event_limit_maps_to_http_400(self):
+        ledger = PaperLedger(Path(tempfile.mkdtemp()) / "badlimit.sqlite3", 25)
+        with patch.object(api, "get_paper_ledger", return_value=ledger):
+            with self.assertRaises(HTTPException) as caught:
+                api.paper_ledger_events(1001)
+        self.assertEqual(caught.exception.status_code, 400)
+
+    def test_openapi_has_no_write_or_live_order_routes(self):
+        paths = set(api.app.openapi()["paths"])
+        self.assertIn("/api/paper/ledger", paths)
+        self.assertIn("/api/paper/events", paths)
+        self.assertFalse(any("place-order" in path or "execute" in path for path in paths))
 
 
 if __name__ == "__main__":
