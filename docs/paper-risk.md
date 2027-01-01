@@ -51,3 +51,8 @@ beyond the caller-supplied fee rate are not included. A risk preview marked
 `approved` means only that the supplied PAPER measurements passed the
 deterministic gate; it does not create, stage, or execute a trade. There is
 still no HTTP entry/exit route or LIVE execution path.
+
+Historical query behavior: when `risk_context(as_of=...)` is used, events later
+than the UTC cutoff are excluded from realized PnL, daily PnL, equity, and
+high-water-mark calculations. Future-dated events are still parsed and
+validated before exclusion, so malformed ledger history remains fail-closed.
