@@ -23,8 +23,8 @@ footer{color:#56676d;font-size:10px;padding:4px 2px;display:flex;justify-content
 <body>
 <header><div class="brand">◈ <b>OKX AI</b> / TRADING MASTER <span class="muted">V4</span></div>
 <nav><a class="active" href="#trade">Trade</a><a href="#markets">Markets</a><a href="#orders">Orders</a><a href="#risk">Risk</a><a href="#agents">AI Agents</a></nav>
-<div class="spacer"></div><div class="status"><span class="dot"></span>DATA ADAPTER NOT CONNECTED</div></header>
-<div class="ticker"><strong>MARKET WATCH</strong><span>BTC-USDT-SWAP <b>—</b></span><span>ETH-USDT-SWAP <b>—</b></span><span>SOL-USDT-SWAP <b>—</b></span><span>OKB-USDT-SWAP <b>—</b></span><span class="muted">Values appear only after verified OKX feed connection</span></div>
+<div class="spacer"></div><div class="status" id="feed-status"><span class="dot"></span>CONNECTING PUBLIC FEED</div></header>
+<div class="ticker" id="ticker"><strong>MARKET WATCH</strong><span>Waiting for OKX ticker feed…</span></div>
 <main class="wrap" id="trade">
 <section class="panel overview"><div class="panel-body"><div class="small muted">PAPER EQUITY · TOTAL P&amp;L</div><div class="pnl mono">— — —</div><div class="small muted">Chưa có dữ liệu tài khoản PAPER được nạp</div>
 <div class="metrics"><div class="metric"><label>Return</label><strong>—</strong></div><div class="metric"><label>Trades</label><strong>—</strong></div><div class="metric"><label>Best trade</label><strong>—</strong></div><div class="metric"><label>Open P&amp;L</label><strong>—</strong></div></div></div>
@@ -34,11 +34,34 @@ footer{color:#56676d;font-size:10px;padding:4px 2px;display:flex;justify-content
 <aside class="panel"><div class="panel-head">Last trade · Position monitor</div><div class="panel-body"><div class="placeholder">Chưa có vị thế PAPER đang mở</div><div class="trade-detail" style="margin-top:12px"><div><label>Side / Leverage</label><strong>—</strong></div><div><label>Position size</label><strong>—</strong></div><div><label>Entry price</label><strong>—</strong></div><div><label>Mark price</label><strong>—</strong></div><div><label>Stop loss</label><strong>—</strong></div><div><label>Take profit</label><strong>—</strong></div><div><label>Unrealized P&amp;L</label><strong>—</strong></div><div><label>Margin used</label><strong>—</strong></div></div><div class="bar"><span></span></div><div class="small muted">Entry → Stop → Take profit progress</div></div></aside>
 </section>
 <section class="grid-main" id="markets">
-<div class="panel"><div class="panel-head"><span>Order book · depth over time</span><span class="muted">Bids <b class="buy">●</b>　Asks <b class="sell">●</b></span></div><div class="panel-body"><div class="depth-wrap"><svg class="depth" viewBox="0 0 400 175"><path class="bid" d="M5 150 C50 145 60 110 95 120 S145 80 180 95 S240 55 280 80 S340 35 395 50"/><path class="bid" opacity=".35" d="M5 160 C50 150 60 125 95 135 S145 100 180 110 S240 80 280 95 S340 60 395 70"/><text x="8" y="15" fill="#71828a" font-size="10">BID DEPTH · PREVIEW SHAPE ONLY</text></svg><svg class="depth" viewBox="0 0 400 175"><path class="ask" d="M5 45 C50 35 70 75 105 65 S155 105 195 90 S250 130 285 110 S345 155 395 140"/><path class="ask" opacity=".35" d="M5 30 C50 25 70 60 105 50 S155 90 195 75 S250 115 285 95 S345 140 395 125"/><text x="8" y="15" fill="#71828a" font-size="10">ASK DEPTH · PREVIEW SHAPE ONLY</text></svg></div><div class="small muted">Đường minh họa bố cục, không phải order-book thật. Sẽ thay bằng snapshot và depth stream OKX.</div></div></div>
-<div class="panel"><div class="panel-head">Market trades · live tape</div><div style="overflow:auto"><table class="trade-table"><thead><tr><th>Price</th><th>Size</th><th>Side</th><th>Time</th></tr></thead><tbody><tr><td colspan="4" style="text-align:center;padding:34px;color:#65777c">Waiting for public trades feed</td></tr></tbody></table></div></div>
+<div class="panel"><div class="panel-head"><span>Order book · depth over time</span><span class="muted">Bids <b class="buy">●</b>　Asks <b class="sell">●</b></span></div><div class="panel-body"><div class="depth-wrap"><svg class="depth" viewBox="0 0 400 175"><path class="bid" d="M5 150 C50 145 60 110 95 120 S145 80 180 95 S240 55 280 80 S340 35 395 50"/><path class="bid" opacity=".35" d="M5 160 C50 150 60 125 95 135 S145 100 180 110 S240 80 280 95 S340 60 395 70"/><text x="8" y="15" fill="#71828a" font-size="10">BID DEPTH · PREVIEW SHAPE ONLY</text></svg><svg class="depth" viewBox="0 0 400 175"><path class="ask" d="M5 45 C50 35 70 75 105 65 S155 105 195 90 S250 130 285 110 S345 155 395 140"/><path class="ask" opacity=".35" d="M5 30 C50 25 70 60 105 50 S155 90 195 75 S250 115 285 95 S345 140 395 125"/><text x="8" y="15" fill="#71828a" font-size="10">ASK DEPTH · PREVIEW SHAPE ONLY</text></svg></div><div class="small muted" id="book-status">Waiting for live OKX order book…</div></div></div>
+<div class="panel"><div class="panel-head">Market trades · live tape</div><div style="overflow:auto"><table class="trade-table"><thead><tr><th>Price</th><th>Size</th><th>Side</th><th>Time</th></tr></thead><tbody id="trade-rows"><tr><td colspan="4">Waiting for public trades feed</td></tr></tbody></table></div></div>
 </section>
 <section class="bottom" id="orders"><div class="panel"><div class="panel-head"><span>Grok-style activity tape · V4 event log</span><span class="muted">No events loaded</span></div><table class="log-table"><tbody><tr><td class="muted">—</td><td>Market scan / signal / agent vote / paper order / exit events sẽ xuất hiện tại đây</td><td class="muted">—</td></tr></tbody></table></div>
 <div class="panel" id="risk"><div class="panel-head"><span>Risk &amp; controls</span><span class="muted">PAPER MODE</span></div><div class="panel-body"><div class="trade-detail"><div><label>Mode</label><strong class="buy">PAPER ONLY</strong></div><div><label>Live execution</label><strong class="sell">DISABLED</strong></div><div><label>Daily loss</label><strong>—</strong></div><div><label>Drawdown</label><strong>—</strong></div><div><label>Exposure</label><strong>—</strong></div><div><label>Kill switch</label><strong>—</strong></div></div><div class="actions" style="margin-top:14px"><button class="btn arm" disabled>ARM · API NOT CONNECTED</button><button class="btn" disabled>STOP</button><button class="btn kill" disabled>KILL SWITCH</button></div></div></div></section>
 <section class="panel" id="agents"><div class="panel-head"><span>AI agent council</span><span class="muted">Analysis state · not connected</span></div><div class="panel-body" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px"><div class="metric"><label>Market intelligence</label><strong>WAITING</strong></div><div class="metric"><label>Trend &amp; momentum</label><strong>WAITING</strong></div><div class="metric"><label>Liquidity &amp; order flow</label><strong>WAITING</strong></div><div class="metric"><label>Smart money / on-chain</label><strong>NOT CONNECTED</strong></div><div class="metric"><label>Risk supervisor</label><strong>WAITING</strong></div><div class="metric"><label>Execution agent</label><strong>DISABLED</strong></div></div></section>
 <footer><span>OKX AI Trading Master V4 · Interface specification build</span><span>UI scaffold only · No exchange connection · No orders sent</span></footer>
-</main></body></html>
+</main><script>
+(() => {
+const el=id=>document.getElementById(id), symbols=["BTC-USDT-SWAP","ETH-USDT-SWAP","SOL-USDT-SWAP","OKB-USDT-SWAP"], prices={}, trades=[];
+const status=s=>el("feed-status").textContent=s;
+const fmt=x=>Number(x).toLocaleString(undefined,{maximumFractionDigits:8});
+let ws, retry=0;
+function render(){el("ticker").innerHTML="<strong>MARKET WATCH</strong>"+symbols.map(s=>"<span>"+s+" <b>"+(prices[s]?fmt(prices[s]):"—")+"</b></span>").join("");}
+function connect(){
+const p=location.protocol==="https:"?"wss":"ws";
+ws=new WebSocket(p+"://"+location.host+"/ws/market/BTC-USDT-SWAP?channels=tickers,trades,books5");
+ws.onopen=()=>{retry=0;status("OKX PUBLIC STREAM CONNECTED");};
+ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}const x=m.payload||{},ch=x.arg&&x.arg.channel,d=x.data||[];
+if(ch==="tickers")d.forEach(t=>{prices[t.instId]=t.last;}); 
+if(ch==="tickers")render();
+if(ch==="trades"){const all=d.concat(trades).slice(0,30);trades.splice(0,trades.length,...all);el("trade-rows").innerHTML=trades.map(t=>"<tr><td>"+fmt(t.px)+"</td><td>"+fmt(t.sz)+"</td><td class='"+(t.side==="buy"?"buy":"sell")+"'>"+t.side.toUpperCase()+"</td><td>"+new Date(Number(t.ts)).toLocaleTimeString()+"</td></tr>").join("");}
+if(ch==="books5"&&d[0])el("book-status").textContent="LIVE OKX BOOK · bid "+d[0].bids[0][0]+" · ask "+d[0].asks[0][0]+" · exchange timestamp "+d[0].ts;
+};
+ws.onclose=()=>{status("FEED DISCONNECTED · RETRYING");setTimeout(connect,Math.min(1000*2**Math.min(retry++,5),30000));};
+ws.onerror=()=>status("FEED CONNECTION ERROR");
+}
+connect();
+})();
+</script>
+</body></html>
