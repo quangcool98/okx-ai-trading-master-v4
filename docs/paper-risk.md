@@ -36,3 +36,18 @@ and an equity high-water mark are persisted, the response deliberately remains
 blocked with `entry_approval=false`. If PAPER initial equity is zero or
 unset, it also blocks with `positive_equity_baseline_unavailable`. This
 endpoint does not create, submit, or prepare an order.
+
+## Persisted ledger context
+
+The read-only API now derives its UTC daily realized PnL and realized-equity
+high-water mark from every persisted `paper_exit` event in SQLite. It does
+not use the 1000-event display limit, and reports the source, UTC as-of time,
+and completeness flag in `risk_context`. The high-water mark is the maximum
+of initial equity and each subsequent realized-equity point.
+
+This remains a realized-only accounting baseline: open-position mark-to-market,
+unrealized PnL, funding, contract multipliers, and exchange execution costs
+beyond the caller-supplied fee rate are not included. A risk preview marked
+`approved` means only that the supplied PAPER measurements passed the
+deterministic gate; it does not create, stage, or execute a trade. There is
+still no HTTP entry/exit route or LIVE execution path.
