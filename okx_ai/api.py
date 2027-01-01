@@ -84,8 +84,16 @@ def paper_ledger_snapshot() -> dict[str, Any]:
 def paper_risk_status(proposed_risk_amount: float = Query(default=0.0, ge=0.0)) -> dict[str, Any]:
     """Read-only risk preview. Missing trusted baselines intentionally block approval."""
     snapshot = _call(lambda: get_paper_ledger().snapshot())
+    equity = snapshot["equity_before_unrealized"]
+    if equity <= 0:
+        return {
+            "mode": "paper", "decision": "blocked", "reason": "positive_equity_baseline_unavailable",
+            "entry_approval": False, "execution": "disabled",
+            "checks": [{"name": "equity", "status": "unavailable",
+                        "reason": "configure_positive_paper_initial_equity"}],
+        }
     metrics = RiskMetrics(
-        equity=snapshot["equity_before_unrealized"],
+        equity=equity,
         peak_equity=None,
         realized_day_pnl=None,
         open_positions=len(snapshot["open_positions"]),
