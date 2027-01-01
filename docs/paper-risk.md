@@ -56,3 +56,6 @@ Historical query behavior: when `risk_context(as_of=...)` is used, events later
 than the UTC cutoff are excluded from realized PnL, daily PnL, equity, and
 high-water-mark calculations. Future-dated events are still parsed and
 validated before exclusion, so malformed ledger history remains fail-closed.
+
+
+Historical `as_of` queries reconstruct open-position counts from `paper_entry` and `paper_exit` events visible at the cutoff. Current position-table status is not used for historical counts.
