@@ -38,6 +38,20 @@ class PaperRiskContextTests(unittest.TestCase):
         with self.assertRaises(LedgerError):
             self.ledger.risk_context(datetime(2027, 1, 2, 12, 0))
 
+    def test_as_of_excludes_later_exit_events_from_all_aggregates(self):
+        position = self.ledger.open_position("BTC-USDT-SWAP", "long", 1, 10, 0)
+        self.ledger.close_position(position.position_id, 15, 0)
+        with self.ledger._db() as db:
+            db.execute(
+                "UPDATE ledger_events SET occurred_at=? WHERE event_type='paper_exit'",
+                ("2027-01-03T00:00:00+00:00",),
+            )
+        context = self.ledger.risk_context(datetime(2027, 1, 2, 23, 59, tzinfo=timezone.utc))
+        self.assertEqual(context["realized_net_pnl"], 0.0)
+        self.assertEqual(context["realized_day_pnl"], 0.0)
+        self.assertEqual(context["realized_equity"], 100.0)
+        self.assertEqual(context["realized_equity_high_water_mark"], 100.0)
+
 
 if __name__ == "__main__":
     unittest.main()
