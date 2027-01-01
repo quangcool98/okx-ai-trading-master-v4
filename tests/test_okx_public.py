@@ -1,0 +1,34 @@
+import json, unittest
+from okx_ai.okx_public import OKXPublicREST, OKXPublicError
+
+class Response:
+    def __init__(self, payload): self.payload = payload
+    def __enter__(self): return self
+    def __exit__(self, *args): return False
+    def read(self): return json.dumps(self.payload).encode()
+
+class PublicAdapterTests(unittest.TestCase):
+    def test_ticker_normalization_and_source(self):
+        p={"code":"0","data":[{"instId":"BTC-USDT-SWAP","last":"100","bidPx":"99","askPx":"101","volCcy24h":"9000","ts":"1800000000000"}]}
+        ticker=OKXPublicREST(opener=lambda *a,**k:Response(p)).get_tickers()[0]
+        self.assertEqual(ticker.instrument_id,"BTC-USDT-SWAP"); self.assertAlmostEqual(ticker.spread_fraction,.02)
+        self.assertEqual(ticker.source,"okx_public_rest")
+    def test_crossed_ticker_is_skipped(self):
+        p={"code":"0","data":[{"instId":"BTC-USDT-SWAP","last":"100","bidPx":"102","askPx":"101","volCcy24h":"9","ts":"1"}]}
+        self.assertEqual(OKXPublicREST(opener=lambda *a,**k:Response(p)).get_tickers(),[])
+    def test_api_error_is_not_silently_accepted(self):
+        a=OKXPublicREST(opener=lambda *a,**k:Response({"code":"500","msg":"bad","data":[]}))
+        with self.assertRaises(OKXPublicError): a.get_tickers()
+    def test_orderbook_rejects_crossed_levels(self):
+        p={"code":"0","data":[{"ts":"10","bids":[["101","2"]],"asks":[["100","3"]]}]}
+        with self.assertRaises(OKXPublicError): OKXPublicREST(opener=lambda *a,**k:Response(p)).get_order_book("BTC-USDT-SWAP")
+    def test_orderbook_normalizes_levels(self):
+        p={"code":"0","data":[{"ts":"10","bids":[["99","2"]],"asks":[["101","3"]]}]}
+        book=OKXPublicREST(opener=lambda *a,**k:Response(p)).get_order_book("BTC-USDT-SWAP")
+        self.assertEqual(book.bids,((99.0,2.0),)); self.assertEqual(book.source,"okx_public_rest")
+    def test_limit_validation(self):
+        a=OKXPublicREST(opener=lambda *a,**k:Response({"code":"0","data":[]}))
+        with self.assertRaises(ValueError): a.get_order_book("BTC",0)
+        with self.assertRaises(ValueError): a.get_recent_trades("BTC",501)
+
+if __name__=="__main__": unittest.main()
