@@ -1,13 +1,14 @@
 import asyncio
 import json
 import unittest
+from unittest.mock import patch
 
-from okx_ai.okx_ws import decode_message, subscription_args, stream_public
+from okx_ai.okx_ws import _iter_frames, decode_message, subscription_args, stream_public
 
 
 class Socket:
     def __init__(self, frames):
-        self.frames, self.sent = frames, []
+        self.frames, self.sent = list(frames), []
 
     async def __aenter__(self):
         return self
@@ -16,17 +17,15 @@ class Socket:
         return False
 
     async def send(self, value):
-        self.sent.append(json.loads(value))
+        self.sent.append(value)
 
-    def __aiter__(self):
-        self.iterator = iter(self.frames)
-        return self
-
-    async def __anext__(self):
-        try:
-            return next(self.iterator)
-        except StopIteration:
+    async def recv(self):
+        if not self.frames:
             raise StopAsyncIteration
+        value = self.frames.pop(0)
+        if isinstance(value, Exception):
+            raise value
+        return value
 
 
 class Connector:
@@ -70,6 +69,15 @@ class PublicWebSocketTests(unittest.TestCase):
             "trades",
         )
 
+    def test_application_ping_receives_pong(self):
+        socket = Socket(["pong", '{"arg":{"channel":"trades"},"data":[]}'])
+        async def collect():
+            return [frame async for frame in _iter_frames(socket)]
+        with patch("okx_ai.okx_ws.IDLE_TIMEOUT_SECONDS", 0.001):
+            frames = asyncio.run(collect())
+        self.assertEqual(frames[0], '{"arg":{"channel":"trades"},"data":[]}')
+        self.assertEqual(socket.sent, ["ping"])
+
     def test_stream_subscribes_and_tags_source_then_stops_on_clean_close(self):
         connector = Connector([
             '{"event":"subscribe"}',
@@ -88,7 +96,7 @@ class PublicWebSocketTests(unittest.TestCase):
         self.assertEqual(events[0]["source"], "okx_public_websocket")
         self.assertIn("received_at_ms", events[0])
         self.assertEqual(events[0]["payload"]["data"][0]["tradeId"], "1")
-        self.assertEqual(connector.socket.sent[0]["op"], "subscribe")
+        self.assertEqual(connector.socket.sent[0].find('"op": "subscribe"') >= 0, True)
         self.assertEqual(len(connector.calls), 1)
 
 
