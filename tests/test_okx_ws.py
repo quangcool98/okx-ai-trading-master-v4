@@ -23,7 +23,7 @@ class Socket:
         if not self.frames:
             raise StopAsyncIteration
         value = self.frames.pop(0)
-        if isinstance(value, Exception):
+        if isinstance(value, BaseException):
             raise value
         return value
 
@@ -70,12 +70,16 @@ class PublicWebSocketTests(unittest.TestCase):
         )
 
     def test_application_ping_receives_pong(self):
-        socket = Socket(["pong", '{"arg":{"channel":"trades"},"data":[]}'])
+        socket = Socket([
+            asyncio.TimeoutError(),
+            "pong",
+            '{"arg":{"channel":"trades"},"data":[]}',
+        ])
         async def collect():
             return [frame async for frame in _iter_frames(socket)]
         with patch("okx_ai.okx_ws.IDLE_TIMEOUT_SECONDS", 0.001):
             frames = asyncio.run(collect())
-        self.assertEqual(frames[0], '{"arg":{"channel":"trades"},"data":[]}')
+        self.assertEqual(frames, ['{"arg":{"channel":"trades"},"data":[]}'])
         self.assertEqual(socket.sent, ["ping"])
 
     def test_stream_subscribes_and_tags_source_then_stops_on_clean_close(self):
@@ -96,7 +100,7 @@ class PublicWebSocketTests(unittest.TestCase):
         self.assertEqual(events[0]["source"], "okx_public_websocket")
         self.assertIn("received_at_ms", events[0])
         self.assertEqual(events[0]["payload"]["data"][0]["tradeId"], "1")
-        self.assertEqual(connector.socket.sent[0].find('"op": "subscribe"') >= 0, True)
+        self.assertIn('"op": "subscribe"', connector.socket.sent[0])
         self.assertEqual(len(connector.calls), 1)
 
 
