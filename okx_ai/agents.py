@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, asdict
 from math import isfinite
+from time import time
 from typing import Any
 
 
@@ -35,12 +36,13 @@ class MarketSnapshot:
         returns = tuple(float(x) for x in value.get("returns", ()))
         if not all(isfinite(x) for x in returns):
             raise ValueError("returns must be finite")
+        observed = value.get("observed_at_ms")
         return cls(
             instrument=str(value["instrument"]), last=number("last"),
             bid=number("bid"), ask=number("ask"),
             volume_24h_quote=number("volume_24h_quote"), returns=returns,
             source=str(value.get("source", "unknown")),
-            observed_at_ms=int(value["observed_at_ms"]) if value.get("observed_at_ms") is not None else None,
+            observed_at_ms=int(observed) if observed is not None else None,
         )
 
 
@@ -56,19 +58,29 @@ class AgentReport:
         return asdict(self)
 
 
-def _quality(s: MarketSnapshot) -> AgentReport:
-    missing = [name for name in ("last", "bid", "ask", "observed_at_ms") if getattr(s, name) is None]
-    crossed = s.bid is not None and s.ask is not None and s.bid > s.ask
+def _quality(s: MarketSnapshot, now_ms: int, max_age_ms: int) -> AgentReport:
+    missing = [name for name in ("last", "bid", "ask", "observed_at_ms")
+               if getattr(s, name) is None]
     findings = []
     if missing:
         findings.append("missing:" + ",".join(missing))
-    if crossed:
+    if s.observed_at_ms is not None:
+        age_ms = now_ms - s.observed_at_ms
+        if age_ms < -5_000:
+            findings.append("timestamp_in_future")
+        elif age_ms > max_age_ms:
+            findings.append("stale_observation")
+    if s.bid is not None and s.ask is not None and (s.bid <= 0 or s.ask <= 0 or s.bid > s.ask):
         findings.append("crossed_or_invalid_quote")
+    if s.last is not None and s.last <= 0:
+        findings.append("invalid_last_price")
     if s.source == "unknown":
         findings.append("source_unverified")
-    ok = not missing and not crossed and s.source != "unknown"
+    ok = not findings
     return AgentReport("data_quality", "ok" if ok else "degraded", 1.0 if ok else 0.0,
-                       tuple(findings or ["required_fields_present"]), {"source": s.source})
+                       tuple(findings or ["required_fields_present"]),
+                       {"source": s.source, "observed_at_ms": s.observed_at_ms,
+                        "age_ms": None if s.observed_at_ms is None else now_ms - s.observed_at_ms})
 
 
 def _liquidity(s: MarketSnapshot) -> AgentReport:
@@ -95,9 +107,13 @@ def _momentum(s: MarketSnapshot) -> AgentReport:
                        {"compounded_return": compounded, "observations": len(s.returns)})
 
 
-def analyze_market(snapshot: MarketSnapshot) -> dict[str, Any]:
+def analyze_market(snapshot: MarketSnapshot, *, now_ms: int | None = None,
+                   max_age_ms: int = 120_000) -> dict[str, Any]:
     """Run independent agents and conservative consensus; never emits an order."""
-    reports = [_quality(snapshot), _liquidity(snapshot), _momentum(snapshot)]
+    if max_age_ms <= 0:
+        raise ValueError("max_age_ms must be positive")
+    now_ms = int(time() * 1000) if now_ms is None else now_ms
+    reports = [_quality(snapshot, now_ms, max_age_ms), _liquidity(snapshot), _momentum(snapshot)]
     usable = [r.score for r in reports if r.score is not None and r.agent != "data_quality"]
     quality_ok = reports[0].status == "ok"
     consensus = sum(usable) / len(usable) if usable and quality_ok else None
