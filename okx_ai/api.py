@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException, Query, WebSocket
 
 from .okx_public import OKXPublicError, OKXPublicREST
 from .paper_ledger import LedgerError, PaperLedger
+from .risk import RiskMetrics, assess_paper_risk
 
 app = FastAPI(
     title="OKX AI Trading Master V4 — Read-only API",
@@ -79,7 +80,41 @@ def paper_ledger_snapshot() -> dict[str, Any]:
     return _call(lambda: get_paper_ledger().snapshot())
 
 
+@app.get("/api/paper/risk")
+def paper_risk_status(proposed_risk_amount: float = Query(default=0.0, ge=0.0)) -> dict[str, Any]:
+    """Read-only risk preview. Missing trusted baselines intentionally block approval."""
+    snapshot = _call(lambda: get_paper_ledger().snapshot())
+    metrics = RiskMetrics(
+        equity=snapshot["equity_before_unrealized"],
+        peak_equity=None,
+        realized_day_pnl=None,
+        open_positions=len(snapshot["open_positions"]),
+        proposed_risk_amount=proposed_risk_amount,
+    )
+    return _call(lambda: assess_paper_risk(metrics))
+
+
 @app.get("/api/paper/events")
+def paper_ledger_events(limit: int = Query(default=100, ge=1, le=1000)) -> dict[str, Any]:
+    events = _call(lambda: get_paper_ledger().events(limit))
+    return {"mode": "paper", "source": "local_paper_ledger", "count": len(events), "events": events}
+
+
+@app.websocket("/ws/market/{inst_id}")
+async def market_stream(websocket: WebSocket, inst_id: str, channels: str = "tickers,trades,books5") -> None:
+    """Browser-facing relay for public OKX streams only."""
+    from .okx_ws import stream_public
+    await websocket.accept()
+    selected = tuple(part.strip() for part in channels.split(",") if part.strip())
+    try:
+        async for event in stream_public(inst_id, selected):
+            await websocket.send_json(event)
+    except Exception as exc:
+        try:
+            await websocket.send_json({"source": "okx_public_websocket", "status": "upstream_error", "detail": str(exc)})
+        finally:
+            await websocket.close(code=1011)
+
 def paper_ledger_events(limit: int = Query(default=100, ge=1, le=1000)) -> dict[str, Any]:
     events = _call(lambda: get_paper_ledger().events(limit))
     return {"mode": "paper", "source": "local_paper_ledger", "count": len(events), "events": events}
