@@ -1,0 +1,135 @@
+"""Auditable PAPER-only ledger backed by SQLite.
+
+This module has no exchange client, credentials, private API calls or live-order path.
+Prices and quantities must be supplied by a caller; fills are explicitly simulated.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+
+class LedgerError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Position:
+    position_id: str
+    instrument: str
+    side: Literal["long", "short"]
+    quantity: float
+    entry_price: float
+    entry_fee: float
+    opened_at: str
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class PaperLedger:
+    def __init__(self, db_path: str | Path, initial_equity: float) -> None:
+        if not isinstance(initial_equity, (int, float)) or initial_equity < 0:
+            raise LedgerError("initial_equity must be a non-negative number")
+        self.db_path = str(db_path)
+        Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+        with self._db() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS ledger_meta (
+                    key TEXT PRIMARY KEY, value TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS positions (
+                    position_id TEXT PRIMARY KEY, instrument TEXT NOT NULL,
+                    side TEXT NOT NULL CHECK(side IN ('long','short')),
+                    quantity REAL NOT NULL, entry_price REAL NOT NULL,
+                    entry_fee REAL NOT NULL, opened_at TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('open','closed'))
+                );
+                CREATE TABLE IF NOT EXISTS ledger_events (
+                    event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL,
+                    occurred_at TEXT NOT NULL, payload TEXT NOT NULL
+                );
+            """)
+            row = db.execute("SELECT value FROM ledger_meta WHERE key='initial_equity'").fetchone()
+            if row is None:
+                db.execute("INSERT INTO ledger_meta VALUES ('initial_equity', ?)", (str(float(initial_equity)),))
+                self._event(db, "ledger_initialized", {"initial_equity": float(initial_equity)})
+
+    def _db(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.db_path, timeout=10)
+        db.row_factory = sqlite3.Row
+        return db
+
+    @staticmethod
+    def _event(db: sqlite3.Connection, event_type: str, payload: dict) -> None:
+        db.execute("INSERT INTO ledger_events VALUES (?,?,?,?)",
+                   (uuid.uuid4().hex, event_type, _now(), json.dumps(payload, sort_keys=True)))
+
+    @staticmethod
+    def _positive(name: str, value: float) -> float:
+        try:
+            number = float(value)
+        except (TypeError, ValueError) as exc:
+            raise LedgerError(f"{name} must be numeric") from exc
+        if not (number > 0 and number < float("inf")):
+            raise LedgerError(f"{name} must be finite and positive")
+        return number
+
+    def open_position(self, instrument: str, side: Literal["long", "short"],
+                      quantity: float, entry_price: float, fee_rate: float = 0.0005) -> Position:
+        if not instrument or side not in ("long", "short"):
+            raise LedgerError("instrument and valid long/short side are required")
+        qty, price = self._positive("quantity", quantity), self._positive("entry_price", entry_price)
+        if not 0 <= fee_rate < 0.1:
+            raise LedgerError("fee_rate must be between 0 and 0.1")
+        fee = qty * price * fee_rate
+        position = Position(uuid.uuid4().hex, instrument, side, qty, price, fee, _now())
+        with self._db() as db:
+            db.execute("INSERT INTO positions VALUES (?,?,?,?,?,?,?, 'open')",
+                       (position.position_id, instrument, side, qty, price, fee, position.opened_at))
+            self._event(db, "paper_entry", asdict(position) | {"mode": "paper", "fill_model": "caller_supplied"})
+        return position
+
+    def close_position(self, position_id: str, exit_price: float,
+                       fee_rate: float = 0.0005) -> dict:
+        price = self._positive("exit_price", exit_price)
+        if not 0 <= fee_rate < 0.1:
+            raise LedgerError("fee_rate must be between 0 and 0.1")
+        with self._db() as db:
+            row = db.execute("SELECT * FROM positions WHERE position_id=?", (position_id,)).fetchone()
+            if row is None or row["status"] != "open":
+                raise LedgerError("open position not found")
+            gross = (price - row["entry_price"]) * row["quantity"]
+            if row["side"] == "short":
+                gross = -gross
+            exit_fee = row["quantity"] * price * fee_rate
+            net = gross - row["entry_fee"] - exit_fee
+            db.execute("UPDATE positions SET status='closed' WHERE position_id=?", (position_id,))
+            result = {"position_id": position_id, "instrument": row["instrument"],
+                      "side": row["side"], "quantity": row["quantity"],
+                      "entry_price": row["entry_price"], "exit_price": price,
+                      "gross_pnl": gross, "entry_fee": row["entry_fee"],
+                      "exit_fee": exit_fee, "net_pnl": net, "mode": "paper",
+                      "closed_at": _now()}
+            self._event(db, "paper_exit", result)
+            return result
+
+    def snapshot(self) -> dict:
+        with self._db() as db:
+            initial = float(db.execute("SELECT value FROM ledger_meta WHERE key='initial_equity'").fetchone()["value"])
+            open_rows = db.execute("SELECT * FROM positions WHERE status='open' ORDER BY opened_at").fetchall()
+            events = db.execute("SELECT * FROM ledger_events ORDER BY occurred_at,event_id").fetchall()
+            closed = [json.loads(r["payload"]) for r in events if r["event_type"] == "paper_exit"]
+            realized = sum(x["net_pnl"] for x in closed)
+            entry_fees_open = sum(r["entry_fee"] for r in open_rows)
+            return {"mode": "paper", "initial_equity": initial,
+                    "realized_net_pnl": realized, "equity_before_unrealized": initial + realized,
+                    "open_positions": [dict(r) for r in open_rows],
+                    "open_entry_fees": entry_fees_open,
+                    "event_count": len(events), "source": "local_paper_ledger"}
