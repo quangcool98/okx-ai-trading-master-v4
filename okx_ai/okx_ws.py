@@ -40,9 +40,14 @@ async def _iter_frames(socket: Any) -> AsyncIterator[str | bytes]:
     while True:
         try:
             raw = await asyncio.wait_for(socket.recv(), timeout=IDLE_TIMEOUT_SECONDS)
+        except StopAsyncIteration:
+            return
         except asyncio.TimeoutError:
             await socket.send("ping")
-            raw = await asyncio.wait_for(socket.recv(), timeout=PONG_TIMEOUT_SECONDS)
+            try:
+                raw = await asyncio.wait_for(socket.recv(), timeout=PONG_TIMEOUT_SECONDS)
+            except StopAsyncIteration:
+                return
             if raw == "pong":
                 continue
         if raw == "pong":
