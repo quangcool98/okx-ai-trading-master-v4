@@ -1,22 +1,32 @@
-"""Read-only FastAPI facade over the public OKX market-data adapter.
+"""Read-only FastAPI facade over public OKX data and the local PAPER ledger.
 
-No credentials, private endpoints, account access, or order routes exist here.
+No credentials, private exchange endpoints, account access, or order routes exist.
 """
 from __future__ import annotations
 
+import os
 from dataclasses import asdict
+from functools import lru_cache
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, WebSocket
 
 from .okx_public import OKXPublicError, OKXPublicREST
+from .paper_ledger import LedgerError, PaperLedger
 
 app = FastAPI(
-    title="OKX AI Trading Master V4 — Public Data API",
-    version="0.1.0",
-    description="Read-only public market data. PAPER execution is not exposed by this API.",
+    title="OKX AI Trading Master V4 — Read-only API",
+    version="0.2.0",
+    description="Public OKX market data and read-only local PAPER ledger. No order execution routes.",
 )
 client = OKXPublicREST()
+
+
+@lru_cache(maxsize=1)
+def get_paper_ledger() -> PaperLedger:
+    path = os.getenv("PAPER_DB_PATH", "/tmp/okx-v4-paper.sqlite3")
+    equity = os.getenv("PAPER_INITIAL_EQUITY", "0")
+    return PaperLedger(path, float(equity))
 
 
 def _call(operation):
@@ -24,13 +34,13 @@ def _call(operation):
         return operation()
     except OKXPublicError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, LedgerError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "mode": "public-data-only", "execution": "disabled"}
+    return {"status": "ok", "mode": "paper", "market_data": "public_only", "live_execution": "disabled"}
 
 
 @app.get("/api/markets")
@@ -46,11 +56,8 @@ def orderbook(inst_id: str, depth: int = Query(default=20, ge=1, le=400)) -> dic
 
 
 @app.get("/api/candles/{inst_id}")
-def candles(
-    inst_id: str,
-    bar: str = Query(default="5m", min_length=1, max_length=10),
-    limit: int = Query(default=100, ge=1, le=300),
-) -> dict[str, Any]:
+def candles(inst_id: str, bar: str = Query(default="5m", min_length=1, max_length=10),
+            limit: int = Query(default=100, ge=1, le=300)) -> dict[str, Any]:
     rows = _call(lambda: client.get_candles(inst_id, bar, limit))
     return {"source": "okx_public_rest", "instrument_id": inst_id, "bar": bar,
             "count": len(rows), "candles": [asdict(row) for row in rows]}
@@ -67,6 +74,17 @@ def funding(inst_id: str) -> dict[str, Any]:
     return _call(lambda: client.get_funding_rate(inst_id))
 
 
+@app.get("/api/paper/ledger")
+def paper_ledger_snapshot() -> dict[str, Any]:
+    return _call(get_paper_ledger().snapshot)
+
+
+@app.get("/api/paper/events")
+def paper_ledger_events(limit: int = Query(default=100, ge=1, le=1000)) -> dict[str, Any]:
+    events = _call(lambda: get_paper_ledger().events(limit))
+    return {"mode": "paper", "source": "local_paper_ledger", "count": len(events), "events": events}
+
+
 @app.websocket("/ws/market/{inst_id}")
 async def market_stream(websocket: WebSocket, inst_id: str, channels: str = "tickers,trades,books5") -> None:
     """Browser-facing relay for public OKX streams only."""
@@ -78,6 +96,6 @@ async def market_stream(websocket: WebSocket, inst_id: str, channels: str = "tic
             await websocket.send_json(event)
     except Exception as exc:
         try:
-            await websocket.send_json({"source":"okx_public_websocket","status":"upstream_error","detail":str(exc)})
+            await websocket.send_json({"source": "okx_public_websocket", "status": "upstream_error", "detail": str(exc)})
         finally:
             await websocket.close(code=1011)
