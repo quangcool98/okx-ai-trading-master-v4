@@ -33,16 +33,18 @@ class PublicAPIServiceTests(unittest.TestCase):
                 api.orderbook("BTC-USDT-SWAP", 20)
         self.assertEqual(caught.exception.status_code, 400)
 
-    def test_paper_risk_preview_fails_closed_without_trusted_baselines(self):
+    def test_paper_risk_preview_uses_persisted_baselines(self):
         with patch.object(api, "get_paper_ledger") as ledger:
-            ledger.return_value.snapshot.return_value = {
-                "equity_before_unrealized": 1000.0, "open_positions": []
+            ledger.return_value.risk_context.return_value = {
+                "realized_equity": 1000.0, "realized_equity_high_water_mark": 1010.0,
+                "realized_day_pnl": -1.0, "open_positions": 0,
+                "source": "local_paper_ledger", "complete": True,
             }
             result = api.paper_risk_status(proposed_risk_amount=1.0)
-        self.assertEqual(result["decision"], "blocked")
-        self.assertFalse(result["entry_approval"])
-        self.assertEqual(result["reason"], "required_baseline_unavailable")
+        self.assertEqual(result["decision"], "approved")
+        self.assertTrue(result["entry_approval"])
         self.assertEqual(result["execution"], "disabled")
+        self.assertTrue(result["risk_context"]["complete"])
 
     def test_openapi_has_no_trade_or_private_account_routes(self):
         paths = set(api.app.openapi()["paths"])
