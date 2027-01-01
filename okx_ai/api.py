@@ -65,3 +65,19 @@ def trades(inst_id: str, limit: int = Query(default=100, ge=1, le=500)) -> dict[
 @app.get("/api/funding/{inst_id}")
 def funding(inst_id: str) -> dict[str, Any]:
     return _call(lambda: client.get_funding_rate(inst_id))
+
+
+@app.websocket("/ws/market/{inst_id}")
+async def market_stream(websocket, inst_id: str, channels: str = "tickers,trades,books5") -> None:
+    """Browser-facing relay for public OKX streams only."""
+    from .okx_ws import stream_public
+    await websocket.accept()
+    selected = tuple(part.strip() for part in channels.split(",") if part.strip())
+    try:
+        async for event in stream_public(inst_id, selected):
+            await websocket.send_json(event)
+    except Exception as exc:
+        try:
+            await websocket.send_json({"source":"okx_public_websocket","status":"upstream_error","detail":str(exc)})
+        finally:
+            await websocket.close(code=1011)
