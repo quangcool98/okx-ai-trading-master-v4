@@ -1,23 +1,47 @@
-# OKX AI Trading Master V4.2
+# OKX AI Trading Master V4
 
-Safety-first PAPER-only OKX USDT perpetual trading engine. Live trading is disabled. Initial paper equity: 100 USDT. Adaptive leverage is rule-based and capped at 10x. Explicit arming is required; restarts start disarmed.
+A read-only OKX public-market-data service and research foundation. This repository is under active development; it is not a finished trading bot.
 
-## Checks
+## Safety boundary
 
-`python -m unittest discover -s tests -p 'test_*.py' -v`
+- Public market-data endpoints only; no OKX credentials or private account endpoints.
+- No order placement routes and no LIVE execution path.
+- The API reports `execution: disabled`.
+- On-chain / smart-money data is not connected and must never be represented with fabricated observations.
+- The detailed dashboard is currently a UI scaffold; market data, charting, event tape, paper ledger and controls are not yet integrated.
 
-## Limitations
+## Current implementation
 
-Not approved for live trading. Contract lot-size rounding, order-book depth, partial fills, liquidation, exchange-side protection orders, funding accrual during holding and exchange reconciliation are not fully modeled. Validate public OKX market data and complete backtesting/out-of-sample tests before considering a separate live release. Never commit API secrets.
+- `okx_ai.okx_public.OKXPublicREST`: read-only OKX REST adapter for tickers, order book, candles, recent trades and funding rate.
+- `okx_ai.api`: FastAPI read-only facade exposing `/health`, `/api/markets`, `/api/orderbook/{inst_id}`, `/api/candles/{inst_id}`, `/api/trades/{inst_id}` and `/api/funding/{inst_id}`.
+- `okx_ai.agents`: deterministic data-quality, liquidity and momentum analysis. It does not place orders.
+- `dashboard/index.html`: detailed responsive command-center layout scaffold, with explicit no-data / not-connected labels.
+- GitHub Actions compiles the Python source and runs unit tests on pushes and pull requests to `staging/paper-v1`.
 
-## Research-agent foundation
-
-The `okx_ai.agents` module provides deterministic, independent data-quality, spread/liquidity, and momentum reports. It consumes caller-supplied observations only; it does not fetch data, infer wallet activity, or place orders. Missing or invalid evidence blocks directional consensus. The current module is analysis-only and explicitly reports `onchain: not_connected` and `execution: disabled`.
-
-Run the focused tests with:
+## Run locally
 
 ```bash
+python -m pip install -r requirements.txt
+uvicorn okx_ai.api:app --host 127.0.0.1 --port 8000
+```
+
+Open `/docs` for the read-only API schema.
+
+## Tests
+
+```bash
+python -m compileall -q okx_ai tests
 python -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-The repository currently contains this research foundation and documentation only; a production API service, live dashboard, streaming adapter, persistence layer, backtest engine, and real on-chain provider are still outstanding.
+## Outstanding milestones
+
+- WebSocket streaming, reconnect/backoff, rate coordination and data freshness supervision.
+- Dashboard integration with verified market data and real candlestick/depth/tape rendering.
+- Event stream and audit log.
+- Paper ledger, simulated execution, fees/funding and position monitoring.
+- Expanded multi-agent orchestration and strategy switches.
+- Real on-chain provider integration for whale / smart-money / wallet-network panels.
+- Backtesting, walk-forward evaluation and end-to-end validation.
+
+No LIVE deployment or paid service should be enabled without separate explicit approval. Never commit API secrets.
