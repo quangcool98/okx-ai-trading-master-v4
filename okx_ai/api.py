@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException, Query, WebSocket
 
 from .okx_public import OKXPublicError, OKXPublicREST
 from .paper_ledger import LedgerError, PaperLedger
+from .equity import build_realized_equity_curve
 from .risk import RiskMetrics, assess_paper_risk
 
 app = FastAPI(
@@ -100,6 +101,24 @@ def paper_risk_status(proposed_risk_amount: float = Query(default=0.0, ge=0.0)) 
         proposed_risk_amount=proposed_risk_amount,
     )
     return _call(lambda: assess_paper_risk(metrics))
+
+
+@app.get("/api/paper/equity")
+def paper_equity_curve() -> dict[str, Any]:
+    """Return a realized-only curve; open-position mark-to-market is intentionally absent."""
+    ledger = get_paper_ledger()
+    snapshot = _call(lambda: ledger.snapshot())
+    events = _call(lambda: ledger.events(1000))
+    curve = _call(lambda: build_realized_equity_curve(
+        snapshot["initial_equity"], events
+    ))
+    complete = snapshot["event_count"] <= len(events)
+    return curve | {
+        "complete": complete,
+        "event_count": snapshot["event_count"],
+        "events_returned": len(events),
+        "warning": None if complete else "event_history_truncated_at_1000",
+    }
 
 
 @app.get("/api/paper/events")
