@@ -33,12 +33,24 @@ class PublicAPIServiceTests(unittest.TestCase):
                 api.orderbook("BTC-USDT-SWAP", 20)
         self.assertEqual(caught.exception.status_code, 400)
 
+    def test_paper_risk_preview_fails_closed_without_trusted_baselines(self):
+        with patch.object(api, "get_paper_ledger") as ledger:
+            ledger.return_value.snapshot.return_value = {
+                "equity_before_unrealized": 1000.0, "open_positions": []
+            }
+            result = api.paper_risk_status(proposed_risk_amount=1.0)
+        self.assertEqual(result["decision"], "blocked")
+        self.assertFalse(result["entry_approval"])
+        self.assertEqual(result["reason"], "required_baseline_unavailable")
+        self.assertEqual(result["execution"], "disabled")
+
     def test_openapi_has_no_trade_or_private_account_routes(self):
         paths = set(api.app.openapi()["paths"])
         self.assertIn("/api/markets", paths)
         self.assertIn("/api/orderbook/{inst_id}", paths)
         self.assertIn("/api/paper/ledger", paths)
         self.assertIn("/api/paper/events", paths)
+        self.assertIn("/api/paper/risk", paths)
         self.assertFalse(any("place-order" in path or "account" in path for path in paths))
 
 
