@@ -186,6 +186,10 @@ class PaperLedger:
                     raise ValueError("invalid net_pnl")
             except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
                 raise LedgerError(f"invalid PAPER exit event {row['event_id']}") from exc
+            # An explicit as_of query must never include later ledger events.
+            # Validate the event first, then exclude it from all aggregates.
+            if occurred > instant:
+                continue
             realized_total += float(pnl)
             high_water = max(high_water, initial + realized_total)
             if occurred.date() == instant.date():
