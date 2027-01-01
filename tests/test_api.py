@@ -7,9 +7,10 @@ from okx_ai.okx_public import MarketTicker, OKXPublicError
 
 
 class PublicAPIServiceTests(unittest.TestCase):
-    def test_health_is_public_data_only_and_execution_disabled(self):
+    def test_health_reports_paper_mode_and_live_execution_disabled(self):
         self.assertEqual(api.health(), {
-            "status": "ok", "mode": "public-data-only", "execution": "disabled"
+            "status": "ok", "mode": "paper", "market_data": "public_only",
+            "live_execution": "disabled"
         })
 
     def test_markets_preserves_source_and_normalizes_spread(self):
@@ -36,6 +37,8 @@ class PublicAPIServiceTests(unittest.TestCase):
         paths = set(api.app.openapi()["paths"])
         self.assertIn("/api/markets", paths)
         self.assertIn("/api/orderbook/{inst_id}", paths)
+        self.assertIn("/api/paper/ledger", paths)
+        self.assertIn("/api/paper/events", paths)
         self.assertFalse(any("place-order" in path or "account" in path for path in paths))
 
 
