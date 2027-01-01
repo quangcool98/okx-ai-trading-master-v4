@@ -1,11 +1,12 @@
 """Auditable PAPER-only ledger backed by SQLite.
 
-This module has no exchange client, credentials, private API calls or live-order path.
-Prices and quantities must be supplied by a caller; fills are explicitly simulated.
+Prices and quantities are caller-supplied simulated fills. No exchange client,
+credentials, private endpoints, or live-order path are present.
 """
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import uuid
 from dataclasses import asdict, dataclass
@@ -35,8 +36,12 @@ def _now() -> str:
 
 class PaperLedger:
     def __init__(self, db_path: str | Path, initial_equity: float) -> None:
-        if not isinstance(initial_equity, (int, float)) or initial_equity < 0:
-            raise LedgerError("initial_equity must be a non-negative number")
+        try:
+            equity = float(initial_equity)
+        except (TypeError, ValueError) as exc:
+            raise LedgerError("initial_equity must be finite and non-negative") from exc
+        if not math.isfinite(equity) or equity < 0:
+            raise LedgerError("initial_equity must be finite and non-negative")
         self.db_path = str(db_path)
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         with self._db() as db:
@@ -58,8 +63,8 @@ class PaperLedger:
             """)
             row = db.execute("SELECT value FROM ledger_meta WHERE key='initial_equity'").fetchone()
             if row is None:
-                db.execute("INSERT INTO ledger_meta VALUES ('initial_equity', ?)", (str(float(initial_equity)),))
-                self._event(db, "ledger_initialized", {"initial_equity": float(initial_equity)})
+                db.execute("INSERT INTO ledger_meta VALUES ('initial_equity', ?)", (str(equity),))
+                self._event(db, "ledger_initialized", {"initial_equity": equity, "mode": "paper"})
 
     def _db(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.db_path, timeout=10)
@@ -77,7 +82,7 @@ class PaperLedger:
             number = float(value)
         except (TypeError, ValueError) as exc:
             raise LedgerError(f"{name} must be numeric") from exc
-        if not (number > 0 and number < float("inf")):
+        if not math.isfinite(number) or number <= 0:
             raise LedgerError(f"{name} must be finite and positive")
         return number
 
@@ -86,8 +91,7 @@ class PaperLedger:
         if not instrument or side not in ("long", "short"):
             raise LedgerError("instrument and valid long/short side are required")
         qty, price = self._positive("quantity", quantity), self._positive("entry_price", entry_price)
-        if not 0 <= fee_rate < 0.1:
-            raise LedgerError("fee_rate must be between 0 and 0.1")
+        fee_rate = self._fee_rate(fee_rate)
         fee = qty * price * fee_rate
         position = Position(uuid.uuid4().hex, instrument, side, qty, price, fee, _now())
         with self._db() as db:
@@ -96,11 +100,19 @@ class PaperLedger:
             self._event(db, "paper_entry", asdict(position) | {"mode": "paper", "fill_model": "caller_supplied"})
         return position
 
+    @staticmethod
+    def _fee_rate(fee_rate: float) -> float:
+        try:
+            rate = float(fee_rate)
+        except (TypeError, ValueError) as exc:
+            raise LedgerError("fee_rate must be finite and between 0 and 0.1") from exc
+        if not math.isfinite(rate) or not 0 <= rate < 0.1:
+            raise LedgerError("fee_rate must be finite and between 0 and 0.1")
+        return rate
+
     def close_position(self, position_id: str, exit_price: float,
                        fee_rate: float = 0.0005) -> dict:
-        price = self._positive("exit_price", exit_price)
-        if not 0 <= fee_rate < 0.1:
-            raise LedgerError("fee_rate must be between 0 and 0.1")
+        price, fee_rate = self._positive("exit_price", exit_price), self._fee_rate(fee_rate)
         with self._db() as db:
             row = db.execute("SELECT * FROM positions WHERE position_id=?", (position_id,)).fetchone()
             if row is None or row["status"] != "open":
@@ -120,11 +132,23 @@ class PaperLedger:
             self._event(db, "paper_exit", result)
             return result
 
+    def events(self, limit: int = 100) -> list[dict]:
+        if not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise LedgerError("limit must be an integer from 1 to 1000")
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT event_id,event_type,occurred_at,payload FROM ledger_events "
+                "ORDER BY occurred_at DESC,event_id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [{"event_id": r["event_id"], "event_type": r["event_type"],
+                 "occurred_at": r["occurred_at"], "payload": json.loads(r["payload"]),
+                 "source": "local_paper_ledger"} for r in rows]
+
     def snapshot(self) -> dict:
         with self._db() as db:
             initial = float(db.execute("SELECT value FROM ledger_meta WHERE key='initial_equity'").fetchone()["value"])
             open_rows = db.execute("SELECT * FROM positions WHERE status='open' ORDER BY opened_at").fetchall()
-            events = db.execute("SELECT * FROM ledger_events ORDER BY occurred_at,event_id").fetchall()
+            events = db.execute("SELECT event_type,payload FROM ledger_events").fetchall()
             closed = [json.loads(r["payload"]) for r in events if r["event_type"] == "paper_exit"]
             realized = sum(x["net_pnl"] for x in closed)
             entry_fees_open = sum(r["entry_fee"] for r in open_rows)
