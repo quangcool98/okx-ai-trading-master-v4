@@ -1,22 +1,25 @@
 # OKX AI Trading Master V4
 
-A read-only OKX public-market-data service and research foundation. This repository is under active development; it is not a finished trading bot.
+An actively developed, PAPER-only trading research command center. The product target is the detailed multi-panel terminal shown in the user's 2027-01-01 reference video; this repository is not yet a finished automated trading system.
 
 ## Safety boundary
 
-- Public market-data endpoints only; no OKX credentials or private account endpoints.
-- No order placement routes and no LIVE execution path.
-- The API reports `execution: disabled`.
-- On-chain / smart-money data is not connected and must never be represented with fabricated observations.
-- The detailed dashboard is currently a UI scaffold; market data, charting, event tape, paper ledger and controls are not yet integrated.
+- Public OKX market-data endpoints only; no exchange credentials or private account endpoints.
+- No LIVE order routes or exchange order execution.
+- `/health` explicitly reports `mode: paper` and `live_execution: disabled`.
+- Paper Ledger entries use caller-supplied simulated fills; they are not exchange fills.
+- No on-chain provider is connected. Whale, smart-money and wallet-network panels must remain NOT CONNECTED / NO DATA.
+- No paid services or deployment are enabled by this repository.
 
-## Current implementation
+## Implemented
 
-- `okx_ai.okx_public.OKXPublicREST`: read-only OKX REST adapter for tickers, order book, candles, recent trades and funding rate.
-- `okx_ai.api`: FastAPI read-only facade exposing `/health`, `/api/markets`, `/api/orderbook/{inst_id}`, `/api/candles/{inst_id}`, `/api/trades/{inst_id}` and `/api/funding/{inst_id}`.
-- `okx_ai.agents`: deterministic data-quality, liquidity and momentum analysis. It does not place orders.
-- `dashboard/index.html`: detailed responsive command-center layout scaffold, with explicit no-data / not-connected labels.
-- GitHub Actions compiles the Python source and runs unit tests on pushes and pull requests to `staging/paper-v1`.
+- `okx_ai.okx_public.OKXPublicREST`: read-only public tickers, order book, candles, recent trades and funding.
+- `okx_ai.okx_ws`: public market WebSocket subscriptions with bounded reconnect, application ping/pong, source tags and separate public/business endpoints.
+- `okx_ai.agents`: deterministic data-quality, liquidity and momentum research votes. Votes are research-only and do not execute trades.
+- `okx_ai.paper_ledger.PaperLedger`: SQLite PAPER entry/exit accounting, fees, realized net PnL and auditable events. It accepts caller-supplied prices and quantities; it does not yet model contract face value, lot size, slippage or funding.
+- `okx_ai.api`: FastAPI read-only market endpoints, browser market stream relay, and `GET /api/paper/ledger` plus `GET /api/paper/events`.
+- `dashboard/index.html`: detailed responsive command-center scaffold with public market views and explicit unavailable-data states.
+- `.github/workflows/tests.yml`: Python compilation and unit tests on branch pushes and pull requests.
 
 ## Run locally
 
@@ -25,7 +28,7 @@ python -m pip install -r requirements.txt
 uvicorn okx_ai.api:app --host 127.0.0.1 --port 8000
 ```
 
-Open `/docs` for the read-only API schema.
+Open `/docs` for the API schema. The PAPER database defaults to `/tmp/okx-v4-paper.sqlite3`; configure `PAPER_DB_PATH` and `PAPER_INITIAL_EQUITY` explicitly for persistent local operation.
 
 ## Tests
 
@@ -34,14 +37,15 @@ python -m compileall -q okx_ai tests
 python -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-## Outstanding milestones
+## Remaining milestones
 
-- WebSocket streaming, reconnect/backoff, rate coordination and data freshness supervision.
-- Dashboard integration with verified market data and real candlestick/depth/tape rendering.
-- Event stream and audit log.
-- Paper ledger, simulated execution, fees/funding and position monitoring.
-- Expanded multi-agent orchestration and strategy switches.
-- Real on-chain provider integration for whale / smart-money / wallet-network panels.
-- Backtesting, walk-forward evaluation and end-to-end validation.
+- Risk Supervisor and validated PAPER execution orchestration.
+- Contract-aware sizing, fees, funding and conservative slippage model.
+- Equity curve with marked-to-market unrealized PnL from fresh public prices.
+- Event stream covering scan, signal, agent votes, risk decisions and PAPER entries/exits.
+- Full frontend integration and browser end-to-end tests.
+- Multi-agent council and strategy controls with audit trail.
+- Verified on-chain provider integration before enabling whale / smart-money / trade-map panels.
+- Runtime integration validation; Render deployment requires separate cost approval.
 
-No LIVE deployment or paid service should be enabled without separate explicit approval. Never commit API secrets.
+Never commit API secrets or enable LIVE execution.
