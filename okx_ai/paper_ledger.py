@@ -133,7 +133,7 @@ class PaperLedger:
             return result
 
     def events(self, limit: int = 100) -> list[dict]:
-        if not isinstance(limit, int) or not 1 <= limit <= 1000:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise LedgerError("limit must be an integer from 1 to 1000")
         with self._db() as db:
             rows = db.execute(
