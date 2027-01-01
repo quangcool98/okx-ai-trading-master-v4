@@ -76,7 +76,7 @@ def funding(inst_id: str) -> dict[str, Any]:
 
 @app.get("/api/paper/ledger")
 def paper_ledger_snapshot() -> dict[str, Any]:
-    return _call(get_paper_ledger().snapshot)
+    return _call(lambda: get_paper_ledger().snapshot())
 
 
 @app.get("/api/paper/events")
