@@ -51,6 +51,13 @@ def markets(inst_type: str = Query(default="SWAP", pattern="^(SWAP|SPOT|FUTURES|
     return {"source": "okx_public_rest", "count": len(rows), "markets": [asdict(row) | {"spread_fraction": row.spread_fraction} for row in rows]}
 
 
+@app.get("/api/instruments/{inst_type}")
+def instruments(inst_type: str) -> dict[str, Any]:
+    """Public exchange instrument metadata for display and PAPER validation only."""
+    rows = _call(lambda: client.get_instruments(inst_type.upper()))
+    return {"source": "okx_public_rest", "count": len(rows), "instruments": [asdict(row) for row in rows]}
+
+
 @app.get("/api/orderbook/{inst_id}")
 def orderbook(inst_id: str, depth: int = Query(default=20, ge=1, le=400)) -> dict[str, Any]:
     row = _call(lambda: client.get_order_book(inst_id, depth))
