@@ -111,6 +111,8 @@ def paper_position_valuation(
         max_age_ms=max_age_ms,
     ))
     return {"mode": "paper_preview", "execution": "disabled",
+            "position_source": "caller_supplied_query",
+            "position_persisted": False, "portfolio_included": False,
             "instrument": asdict(instrument), "market_mark": asdict(mark),
             "valuation": valuation}
 
