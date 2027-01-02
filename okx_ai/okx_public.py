@@ -46,6 +46,22 @@ class Candle:
     confirmed: bool
     source: str = "okx_public_rest"
 
+
+
+@dataclass(frozen=True)
+class Instrument:
+    instrument_id: str
+    instrument_type: str
+    state: str
+    tick_size: float
+    lot_size: float
+    min_size: float
+    contract_value: float | None
+    contract_multiplier: float | None
+    contract_value_currency: str | None
+    fetched_at_ms: int
+    source: str = "okx_public_rest"
+
 class OKXPublicREST:
     """Stdlib-only read-only adapter for OKX public market data."""
     def __init__(self, base_url: str = BASE_URL, timeout: float = 8.0,
@@ -153,3 +169,30 @@ class OKXPublicREST:
         return {"instrument_id": inst_id, "funding_rate": self._number(row["fundingRate"], "fundingRate"),
             "next_funding_time_ms": int(row["nextFundingTime"]), "timestamp_ms": self._clock_ms(),
             "source": "okx_public_rest"}
+
+    def get_instruments(self, inst_type: str = "SWAP") -> list[Instrument]:
+        """Fetch public instrument precision and contract metadata; no authentication."""
+        if inst_type not in {"SPOT", "MARGIN", "SWAP", "FUTURES", "OPTION"}:
+            raise ValueError("unsupported instrument type")
+        rows = self._get("/api/v5/public/instruments", {"instType": inst_type})
+        fetched_at = self._clock_ms()
+        result: list[Instrument] = []
+        for row in rows:
+            try:
+                ct_val = row.get("ctVal")
+                ct_mult = row.get("ctMult")
+                result.append(Instrument(
+                    instrument_id=str(row["instId"]),
+                    instrument_type=str(row["instType"]),
+                    state=str(row["state"]),
+                    tick_size=self._number(row["tickSz"], "tickSz", True),
+                    lot_size=self._number(row["lotSz"], "lotSz", True),
+                    min_size=self._number(row["minSz"], "minSz", True),
+                    contract_value=self._number(ct_val, "ctVal", True) if ct_val not in (None, "") else None,
+                    contract_multiplier=self._number(ct_mult, "ctMult", True) if ct_mult not in (None, "") else None,
+                    contract_value_currency=str(row["ctValCcy"]) if row.get("ctValCcy") else None,
+                    fetched_at_ms=fetched_at,
+                ))
+            except (KeyError, ValueError, OKXPublicError):
+                continue
+        return result
