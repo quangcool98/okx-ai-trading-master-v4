@@ -16,3 +16,7 @@ The mark-price timestamp is checked against max_age_ms (default 30 seconds). Fut
 
 Reference: OKX Help, “Mark price and Last price”, updated 11 August 2026:
 https://www.okx.com/help/ii-mark-price-and-last-price
+
+## Persistent ledger boundary
+
+The SQLite ledger can persist explicit contract metadata on an open position, but the legacy `close_position()` accounting formula assumes quantity is an underlying-asset amount. It must not be applied to a contract count. Therefore, closing a position whose `quantity_unit` is `contracts` currently fails closed and leaves the position open and unchanged. This is intentional until contract-aware entry-fee capture, linear/inverse exit settlement, fee currency handling and funding accounting are implemented together. Do not manually reinterpret a legacy quantity as contracts.
