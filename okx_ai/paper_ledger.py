@@ -146,8 +146,8 @@ class PaperLedger:
         it as contracts. The exact instrument and unit must be confirmed.
         This method does not calculate PnL or authorize execution.
         """
-        if not isinstance(instrument_id, str) or not instrument_id or instrument_id != self._position_instrument(position_id):
-            raise LedgerError("instrument_id must exactly match the persisted position instrument")
+        if not isinstance(instrument_id, str) or not instrument_id:
+            raise LedgerError("instrument_id is required")
         if quantity_unit != "contracts":
             raise LedgerError("quantity_unit must be explicitly confirmed as contracts")
         if instrument_type not in {"SWAP", "FUTURES"}:
@@ -163,9 +163,13 @@ class PaperLedger:
         if metadata_source != "okx_public_rest":
             raise LedgerError("metadata_source must be okx_public_rest")
         with self._db() as db:
-            row = db.execute("SELECT status FROM positions WHERE position_id=?", (position_id,)).fetchone()
+            row = db.execute(
+                "SELECT status,instrument FROM positions WHERE position_id=?", (position_id,)
+            ).fetchone()
             if row is None or row["status"] != "open":
                 raise LedgerError("open position not found")
+            if row["instrument"] != instrument_id:
+                raise LedgerError("instrument_id must exactly match the persisted position instrument")
             db.execute(
                 """UPDATE positions SET quantity_unit=?, instrument_type=?,
                    contract_type=?, contract_value=?, contract_multiplier=?,
@@ -183,14 +187,6 @@ class PaperLedger:
                        "metadata_fetched_at_ms": metadata_fetched_at_ms, "mode": "paper"}
             self._event(db, "paper_contract_metadata_attached", payload)
         return payload
-
-    def _position_instrument(self, position_id: str) -> str | None:
-        with self._db() as db:
-            row = db.execute(
-                "SELECT instrument FROM positions WHERE position_id=? AND status='open'",
-                (position_id,),
-            ).fetchone()
-        return row["instrument"] if row else None
 
     def contract_positions(self) -> list[dict]:
         """Return only open positions with complete persisted contract metadata."""
