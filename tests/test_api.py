@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 from okx_ai import api
-from okx_ai.okx_public import MarketTicker, OKXPublicError
+from okx_ai.okx_public import Instrument, MarkPrice, MarketTicker, OKXPublicError
 
 
 class PublicAPIServiceTests(unittest.TestCase):
@@ -45,6 +45,25 @@ class PublicAPIServiceTests(unittest.TestCase):
         self.assertTrue(result["entry_approval"])
         self.assertEqual(result["execution"], "disabled")
         self.assertTrue(result["risk_context"]["complete"])
+
+    def test_contract_valuation_is_explicitly_preview_only(self):
+        instrument = Instrument(
+            "BTC-USDT-SWAP", "SWAP", "live", 0.1, 1.0, 1.0,
+            0.01, 1.0, "BTC", "linear", "USDT", 1800000000000
+        )
+        mark = MarkPrice("BTC-USDT-SWAP", 61000.0, 1800000000000)
+        with patch.object(api.client, "get_instruments", return_value=[instrument]), \
+             patch.object(api.client, "get_mark_price", return_value=mark), \
+             patch.object(api.time, "time", return_value=1800000000.1):
+            result = api.paper_position_valuation(
+                "SWAP", "BTC-USDT-SWAP", "long", 5.0, 60000.0, 30000
+            )
+        self.assertEqual(result["mode"], "paper_preview")
+        self.assertEqual(result["position_source"], "caller_supplied_query")
+        self.assertFalse(result["position_persisted"])
+        self.assertFalse(result["portfolio_included"])
+        self.assertEqual(result["execution"], "disabled")
+        self.assertAlmostEqual(result["valuation"]["gross_unrealized_pnl"], 50.0)
 
     def test_openapi_has_no_trade_or_private_account_routes(self):
         paths = set(api.app.openapi()["paths"])
