@@ -14,7 +14,7 @@ An actively developed, PAPER-only trading research command center. The product t
 ## Implemented
 
 - `okx_ai.okx_public.OKXPublicREST`: read-only public tickers, order book, candles, recent trades, funding, public instrument metadata and exchange mark prices.
-- `okx_ai.contract_valuation`: fail-closed linear/inverse derivative mark-to-market preview using public metadata and fresh exchange mark prices. It is not connected to ledger execution and excludes fees/funding.
+- `okx_ai.contract_valuation`: fail-closed linear/inverse derivative mark-to-market preview using public metadata and fresh exchange mark prices. The API accepts a caller-described position only and explicitly marks it `position_persisted: false` / `portfolio_included: false`; it is not connected to the ledger or execution and excludes fees/funding.
 - `okx_ai.okx_ws`: public market WebSocket subscriptions with bounded reconnect, application ping/pong, source tags and separate public/business endpoints.
 - `okx_ai.agents`: deterministic data-quality, liquidity and momentum research votes. Votes are research-only and do not execute trades.
 - `okx_ai.paper_ledger.PaperLedger`: SQLite PAPER entry/exit accounting, fees, realized net PnL and auditable events. Its existing position schema still stores generic quantity and is not yet migrated to contract-aware fills.
