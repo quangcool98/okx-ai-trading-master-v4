@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -53,6 +54,17 @@ class PaperLedgerTests(unittest.TestCase):
         self.assertEqual(snap["open_positions"][0]["position_id"], pos.position_id)
         self.assertEqual([e["event_type"] for e in reopened.events(10)],
                          ["paper_entry", "ledger_initialized"])
+
+    def test_future_event_payload_does_not_corrupt_historical_risk_view(self):
+        future = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+        with self.ledger._db() as db:
+            db.execute(
+                "INSERT INTO ledger_events VALUES (?,?,?,?)",
+                ("future-malformed", "paper_entry", future, "{not-json"),
+            )
+        context = self.ledger.risk_context(as_of=datetime.now(timezone.utc))
+        self.assertEqual(context["open_positions"], 0)
+        self.assertEqual(context["realized_net_pnl"], 0.0)
 
     def test_rejects_invalid_initial_equity(self):
         for bad in (-1, float("nan"), float("inf")):
