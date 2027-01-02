@@ -179,6 +179,13 @@ class PaperLedger:
                 if occurred.tzinfo is None:
                     raise ValueError("naive timestamp")
                 occurred = occurred.astimezone(timezone.utc)
+            except (ValueError, TypeError) as exc:
+                raise LedgerError(f"invalid PAPER event timestamp {row['event_id']}") from exc
+            # Future events are outside this historical view. Do not let their
+            # payload shape affect an earlier as_of query.
+            if occurred > instant:
+                continue
+            try:
                 payload = json.loads(row["payload"])
                 position_id = payload["position_id"]
                 if not isinstance(position_id, str) or not position_id:
@@ -190,9 +197,6 @@ class PaperLedger:
                         raise ValueError("invalid net_pnl")
             except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
                 raise LedgerError(f"invalid PAPER event {row['event_id']}") from exc
-            # Reconstruct position state only from events visible at the cutoff.
-            if occurred > instant:
-                continue
             if row["event_type"] == "paper_entry":
                 active_positions.add(position_id)
                 continue
