@@ -1,5 +1,5 @@
 import json, unittest
-from okx_ai.okx_public import OKXPublicREST, OKXPublicError
+from okx_ai.okx_public import BASE_URL, OKXPublicREST, OKXPublicError
 
 class Response:
     def __init__(self, payload): self.payload = payload
@@ -8,6 +8,9 @@ class Response:
     def read(self): return json.dumps(self.payload).encode()
 
 class PublicAdapterTests(unittest.TestCase):
+    def test_default_rest_domain_is_okx_recommended_openapi_host(self):
+        self.assertEqual(BASE_URL, "https://openapi.okx.com")
+
     def test_ticker_normalization_and_source(self):
         p={"code":"0","data":[{"instId":"BTC-USDT-SWAP","last":"100","bidPx":"99","askPx":"101","volCcy24h":"9000","ts":"1800000000000"}]}
         ticker=OKXPublicREST(opener=lambda *a,**k:Response(p)).get_tickers()[0]
