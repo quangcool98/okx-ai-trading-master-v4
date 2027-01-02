@@ -59,7 +59,16 @@ class Instrument:
     contract_value: float | None
     contract_multiplier: float | None
     contract_value_currency: str | None
+    contract_type: str | None
+    settlement_currency: str | None
     fetched_at_ms: int
+    source: str = "okx_public_rest"
+
+@dataclass(frozen=True)
+class MarkPrice:
+    instrument_id: str
+    mark_price: float
+    timestamp_ms: int
     source: str = "okx_public_rest"
 
 class OKXPublicREST:
@@ -170,6 +179,19 @@ class OKXPublicREST:
             "next_funding_time_ms": int(row["nextFundingTime"]), "timestamp_ms": self._clock_ms(),
             "source": "okx_public_rest"}
 
+    def get_mark_price(self, inst_type: str, inst_id: str) -> MarkPrice:
+        """Fetch the exchange mark price and its exchange timestamp (read-only)."""
+        if inst_type not in {"SWAP", "FUTURES"} or not inst_id:
+            raise ValueError("derivative inst_type and inst_id are required")
+        rows = self._get("/api/v5/public/mark-price", {"instType": inst_type, "instId": inst_id})
+        row = next((item for item in rows if item.get("instId") == inst_id), None)
+        if row is None:
+            raise OKXPublicError("mark price unavailable for instrument")
+        try:
+            return MarkPrice(inst_id, self._number(row["markPx"], "markPx", True), int(row["ts"]))
+        except (KeyError, ValueError) as exc:
+            raise OKXPublicError("invalid mark-price response") from exc
+
     def get_instruments(self, inst_type: str = "SWAP") -> list[Instrument]:
         """Fetch public instrument precision and contract metadata; no authentication."""
         if inst_type not in {"SPOT", "MARGIN", "SWAP", "FUTURES", "OPTION"}:
@@ -191,6 +213,8 @@ class OKXPublicREST:
                     contract_value=self._number(ct_val, "ctVal", True) if ct_val not in (None, "") else None,
                     contract_multiplier=self._number(ct_mult, "ctMult", True) if ct_mult not in (None, "") else None,
                     contract_value_currency=str(row["ctValCcy"]) if row.get("ctValCcy") else None,
+                    contract_type=str(row["ctType"]).lower() if row.get("ctType") else None,
+                    settlement_currency=str(row["settleCcy"]) if row.get("settleCcy") else None,
                     fetched_at_ms=fetched_at,
                 ))
             except (KeyError, ValueError, OKXPublicError):

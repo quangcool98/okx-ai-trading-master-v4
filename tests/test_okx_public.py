@@ -56,7 +56,7 @@ class PublicAdapterTests(unittest.TestCase):
 
 
     def test_instrument_metadata_normalizes_contract_and_precision_fields(self):
-        p={"code":"0","data":[{"instId":"BTC-USDT-SWAP","instType":"SWAP","state":"live","tickSz":"0.1","lotSz":"1","minSz":"1","ctVal":"0.01","ctMult":"1","ctValCcy":"BTC"}]}
+        p={"code":"0","data":[{"instId":"BTC-USDT-SWAP","instType":"SWAP","state":"live","tickSz":"0.1","lotSz":"1","minSz":"1","ctVal":"0.01","ctMult":"1","ctValCcy":"BTC","ctType":"linear","settleCcy":"USDT"}]}
         a=OKXPublicREST(opener=lambda *a,**k:Response(p),clock_ms=lambda:1800000000123)
         row=a.get_instruments("SWAP")[0]
         self.assertEqual(row.instrument_id,"BTC-USDT-SWAP")
@@ -65,8 +65,21 @@ class PublicAdapterTests(unittest.TestCase):
         self.assertEqual(row.contract_value,0.01)
         self.assertEqual(row.contract_multiplier,1.0)
         self.assertEqual(row.contract_value_currency,"BTC")
+        self.assertEqual(row.contract_type,"linear")
+        self.assertEqual(row.settlement_currency,"USDT")
         self.assertEqual(row.fetched_at_ms,1800000000123)
         self.assertEqual(row.source,"okx_public_rest")
+
+    def test_mark_price_normalization_preserves_exchange_timestamp(self):
+        p={"code":"0","data":[{"instId":"BTC-USDT-SWAP","markPx":"61000","ts":"1800000000123"}]}
+        row=OKXPublicREST(opener=lambda *a,**k:Response(p)).get_mark_price("SWAP","BTC-USDT-SWAP")
+        self.assertEqual(row.mark_price,61000.0)
+        self.assertEqual(row.timestamp_ms,1800000000123)
+        self.assertEqual(row.source,"okx_public_rest")
+
+    def test_mark_price_rejects_unsupported_instrument_type(self):
+        with self.assertRaises(ValueError):
+            OKXPublicREST(opener=lambda *a,**k:Response({"code":"0","data":[]})).get_mark_price("SPOT","BTC-USDT")
 
     def test_instrument_type_validation(self):
         a=OKXPublicREST(opener=lambda *a,**k:Response({"code":"0","data":[]}))

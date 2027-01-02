@@ -13,10 +13,11 @@ An actively developed, PAPER-only trading research command center. The product t
 
 ## Implemented
 
-- `okx_ai.okx_public.OKXPublicREST`: read-only public tickers, order book, candles, recent trades and funding. Public instrument metadata (`tickSz`, `lotSz`, `minSz`, contract value/multiplier and source fetch timestamp) is available through `GET /api/instruments/{inst_type}` for display and PAPER validation only.
+- `okx_ai.okx_public.OKXPublicREST`: read-only public tickers, order book, candles, recent trades, funding, public instrument metadata and exchange mark prices.
+- `okx_ai.contract_valuation`: fail-closed linear/inverse derivative mark-to-market preview using public metadata and fresh exchange mark prices. It is not connected to ledger execution and excludes fees/funding.
 - `okx_ai.okx_ws`: public market WebSocket subscriptions with bounded reconnect, application ping/pong, source tags and separate public/business endpoints.
 - `okx_ai.agents`: deterministic data-quality, liquidity and momentum research votes. Votes are research-only and do not execute trades.
-- `okx_ai.paper_ledger.PaperLedger`: SQLite PAPER entry/exit accounting, fees, realized net PnL and auditable events. It accepts caller-supplied prices and quantities; it does not yet model contract face value, lot size, slippage or funding.
+- `okx_ai.paper_ledger.PaperLedger`: SQLite PAPER entry/exit accounting, fees, realized net PnL and auditable events. Its existing position schema still stores generic quantity and is not yet migrated to contract-aware fills.
 - `okx_ai.risk.assess_paper_risk`: deterministic fail-closed PAPER risk assessment for proposed risk, daily realized loss, drawdown and open-position count. Missing daily-PnL or equity high-water-mark baselines block approval. This is not yet wired to execution.
 - `okx_ai.api`: FastAPI read-only market endpoints, browser market stream relay, and `GET /api/paper/ledger` plus `GET /api/paper/events`.
 - `dashboard/index.html`: detailed responsive command-center scaffold with public market views and explicit unavailable-data states.
@@ -41,7 +42,7 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 ## Remaining milestones
 
 - Integrate the new fail-closed Risk Supervisor with a validated PAPER execution orchestration and trusted daily-PnL / equity high-water-mark inputs.
-- Contract-aware sizing, fees, funding and conservative slippage model.
+- Integrate contract-aware valuation with a versioned PAPER position schema; then model fees, funding and conservative slippage.
 - Equity curve with marked-to-market unrealized PnL from fresh public prices.
 - Event stream covering scan, signal, agent votes, risk decisions and PAPER entries/exits.
 - Full frontend integration and browser end-to-end tests.

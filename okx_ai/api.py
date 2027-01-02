@@ -14,7 +14,9 @@ from fastapi import FastAPI, HTTPException, Query, WebSocket
 from .okx_public import OKXPublicError, OKXPublicREST
 from .paper_ledger import LedgerError, PaperLedger
 from .equity import build_realized_equity_curve
+from .contract_valuation import value_derivative_position
 from .risk import RiskMetrics, assess_paper_risk
+import time
 
 app = FastAPI(
     title="OKX AI Trading Master V4 — Read-only API",
@@ -81,6 +83,36 @@ def trades(inst_id: str, limit: int = Query(default=100, ge=1, le=500)) -> dict[
 @app.get("/api/funding/{inst_id}")
 def funding(inst_id: str) -> dict[str, Any]:
     return _call(lambda: client.get_funding_rate(inst_id))
+
+
+@app.get("/api/paper/valuation/{inst_type}/{inst_id}")
+def paper_position_valuation(
+    inst_type: str,
+    inst_id: str,
+    side: str = Query(..., pattern="^(long|short)$"),
+    contracts: float = Query(..., gt=0),
+    entry_price: float = Query(..., gt=0),
+    max_age_ms: int = Query(default=30000, ge=1000, le=120000),
+) -> dict[str, Any]:
+    """Read-only mark-to-market preview for a caller-described PAPER position."""
+    normalized_type = inst_type.upper()
+    if normalized_type not in {"SWAP", "FUTURES"}:
+        raise HTTPException(status_code=400, detail="only SWAP and FUTURES are supported")
+    instruments = _call(lambda: client.get_instruments(normalized_type))
+    instrument = next((item for item in instruments if item.instrument_id == inst_id), None)
+    if instrument is None:
+        raise HTTPException(status_code=404, detail="instrument metadata not found")
+    mark = _call(lambda: client.get_mark_price(normalized_type, inst_id))
+    now_ms = int(time.time() * 1000)
+    valuation = _call(lambda: value_derivative_position(
+        instrument=instrument, side=side, contracts=contracts,
+        entry_price=entry_price, mark_price=mark.mark_price,
+        mark_timestamp_ms=mark.timestamp_ms, now_ms=now_ms,
+        max_age_ms=max_age_ms,
+    ))
+    return {"mode": "paper_preview", "execution": "disabled",
+            "instrument": asdict(instrument), "market_mark": asdict(mark),
+            "valuation": valuation}
 
 
 @app.get("/api/paper/ledger")
