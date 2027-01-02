@@ -54,4 +54,22 @@ class PublicAdapterTests(unittest.TestCase):
         with self.assertRaises(ValueError): a.get_order_book("BTC",0)
         with self.assertRaises(ValueError): a.get_recent_trades("BTC",501)
 
+
+    def test_instrument_metadata_normalizes_contract_and_precision_fields(self):
+        p={"code":"0","data":[{"instId":"BTC-USDT-SWAP","instType":"SWAP","state":"live","tickSz":"0.1","lotSz":"1","minSz":"1","ctVal":"0.01","ctMult":"1","ctValCcy":"BTC"}]}
+        a=OKXPublicREST(opener=lambda *a,**k:Response(p),clock_ms=lambda:1800000000123)
+        row=a.get_instruments("SWAP")[0]
+        self.assertEqual(row.instrument_id,"BTC-USDT-SWAP")
+        self.assertEqual(row.tick_size,0.1)
+        self.assertEqual(row.lot_size,1.0)
+        self.assertEqual(row.contract_value,0.01)
+        self.assertEqual(row.contract_multiplier,1.0)
+        self.assertEqual(row.contract_value_currency,"BTC")
+        self.assertEqual(row.fetched_at_ms,1800000000123)
+        self.assertEqual(row.source,"okx_public_rest")
+
+    def test_instrument_type_validation(self):
+        a=OKXPublicREST(opener=lambda *a,**k:Response({"code":"0","data":[]}))
+        with self.assertRaises(ValueError): a.get_instruments("INVALID")
+
 if __name__=="__main__": unittest.main()
