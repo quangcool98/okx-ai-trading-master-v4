@@ -13,7 +13,7 @@ An actively developed, PAPER-only trading research command center. The product t
 
 ## Implemented
 
-- `okx_ai.okx_public.OKXPublicREST`: read-only public tickers, order book, candles, recent trades and funding.
+- `okx_ai.okx_public.OKXPublicREST`: read-only public tickers, order book, candles, recent trades and funding. Public instrument metadata (`tickSz`, `lotSz`, `minSz`, contract value/multiplier and source fetch timestamp) is available through `GET /api/instruments/{inst_type}` for display and PAPER validation only.
 - `okx_ai.okx_ws`: public market WebSocket subscriptions with bounded reconnect, application ping/pong, source tags and separate public/business endpoints.
 - `okx_ai.agents`: deterministic data-quality, liquidity and momentum research votes. Votes are research-only and do not execute trades.
 - `okx_ai.paper_ledger.PaperLedger`: SQLite PAPER entry/exit accounting, fees, realized net PnL and auditable events. It accepts caller-supplied prices and quantities; it does not yet model contract face value, lot size, slippage or funding.
