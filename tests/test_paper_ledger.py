@@ -66,6 +66,39 @@ class PaperLedgerTests(unittest.TestCase):
         self.assertEqual(context["open_positions"], 0)
         self.assertEqual(context["realized_net_pnl"], 0.0)
 
+    def test_contract_metadata_migration_and_persistence(self):
+        pos = self.ledger.open_position("BTC-USDT-SWAP", "long", 2, 50000, 0)
+        # Legacy quantity is not silently inferred to be contracts.
+        self.assertEqual(self.ledger.contract_positions(), [])
+        attached = self.ledger.attach_contract_metadata(
+            pos.position_id, instrument_type="SWAP", contract_type="linear",
+            contract_value=0.01, contract_multiplier=1,
+            settlement_currency="USDT", metadata_fetched_at_ms=1800000000000,
+        )
+        self.assertEqual(attached["quantity_unit"], "contracts")
+        reopened = PaperLedger(self.path, 999)
+        rows = reopened.contract_positions()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["position_id"], pos.position_id)
+        self.assertEqual(rows[0]["contract_type"], "linear")
+        self.assertEqual(rows[0]["metadata_source"], "okx_public_rest")
+
+    def test_contract_metadata_rejects_invalid_or_closed_positions(self):
+        pos = self.ledger.open_position("BTC-USDT-SWAP", "long", 2, 50000, 0)
+        with self.assertRaises(LedgerError):
+            self.ledger.attach_contract_metadata(
+                pos.position_id, instrument_type="SWAP", contract_type="unknown",
+                contract_value=0.01, contract_multiplier=1,
+                settlement_currency="USDT", metadata_fetched_at_ms=1800000000000,
+            )
+        closed = self.ledger.close_position(pos.position_id, 50100, 0)
+        with self.assertRaises(LedgerError):
+            self.ledger.attach_contract_metadata(
+                pos.position_id, instrument_type="SWAP", contract_type="linear",
+                contract_value=0.01, contract_multiplier=1,
+                settlement_currency="USDT", metadata_fetched_at_ms=1800000000000,
+            )
+
     def test_rejects_invalid_initial_equity(self):
         for bad in (-1, float("nan"), float("inf")):
             with self.assertRaises(LedgerError):
