@@ -16,19 +16,39 @@ class PublicAdapterTests(unittest.TestCase):
         ticker=OKXPublicREST(opener=lambda *a,**k:Response(p)).get_tickers()[0]
         self.assertEqual(ticker.instrument_id,"BTC-USDT-SWAP"); self.assertAlmostEqual(ticker.spread_fraction,.02)
         self.assertEqual(ticker.source,"okx_public_rest")
+
     def test_crossed_ticker_is_skipped(self):
         p={"code":"0","data":[{"instId":"BTC-USDT-SWAP","last":"100","bidPx":"102","askPx":"101","volCcy24h":"9","ts":"1"}]}
         self.assertEqual(OKXPublicREST(opener=lambda *a,**k:Response(p)).get_tickers(),[])
+
     def test_api_error_is_not_silently_accepted(self):
         a=OKXPublicREST(opener=lambda *a,**k:Response({"code":"500","msg":"bad","data":[]}))
         with self.assertRaises(OKXPublicError): a.get_tickers()
+
     def test_orderbook_rejects_crossed_levels(self):
         p={"code":"0","data":[{"ts":"10","bids":[["101","2"]],"asks":[["100","3"]]}]}
         with self.assertRaises(OKXPublicError): OKXPublicREST(opener=lambda *a,**k:Response(p)).get_order_book("BTC-USDT-SWAP")
+
     def test_orderbook_normalizes_levels(self):
         p={"code":"0","data":[{"ts":"10","bids":[["99","2"]],"asks":[["101","3"]]}]}
         book=OKXPublicREST(opener=lambda *a,**k:Response(p)).get_order_book("BTC-USDT-SWAP")
         self.assertEqual(book.bids,((99.0,2.0),)); self.assertEqual(book.source,"okx_public_rest")
+
+    def test_candle_uses_quote_volume_field_and_confirmation(self):
+        p={"code":"0","data":[["1800000000000","100","110","95","105","12","1200","1260","1"]]}
+        candle=OKXPublicREST(opener=lambda *a,**k:Response(p)).get_candles("BTC-USDT-SWAP")[0]
+        self.assertEqual(candle.timestamp_ms,1800000000000)
+        self.assertEqual((candle.open,candle.high,candle.low,candle.close),(100.0,110.0,95.0,105.0))
+        self.assertEqual(candle.volume,12.0)
+        self.assertEqual(candle.quote_volume,1260.0)
+        self.assertTrue(candle.confirmed)
+        self.assertEqual(candle.source,"okx_public_rest")
+
+    def test_unconfirmed_candle_is_preserved_as_unconfirmed(self):
+        p={"code":"0","data":[["1800000000000","100","110","95","105","12","1200","1260","0"]]}
+        candle=OKXPublicREST(opener=lambda *a,**k:Response(p)).get_candles("BTC-USDT-SWAP")[0]
+        self.assertFalse(candle.confirmed)
+
     def test_limit_validation(self):
         a=OKXPublicREST(opener=lambda *a,**k:Response({"code":"0","data":[]}))
         with self.assertRaises(ValueError): a.get_order_book("BTC",0)
