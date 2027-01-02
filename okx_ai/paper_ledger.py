@@ -125,8 +125,12 @@ class PaperLedger:
         fee = qty * price * fee_rate
         position = Position(uuid.uuid4().hex, instrument, side, qty, price, fee, _iso(_now()))
         with self._db() as db:
-            db.execute("INSERT INTO positions VALUES (?,?,?,?,?,?,?, 'open')",
-                       (position.position_id, instrument, side, qty, price, fee, position.opened_at))
+            db.execute(
+                """INSERT INTO positions
+                   (position_id,instrument,side,quantity,entry_price,entry_fee,opened_at,status)
+                   VALUES (?,?,?,?,?,?,?, 'open')""",
+                (position.position_id, instrument, side, qty, price, fee, position.opened_at),
+            )
             self._event(db, "paper_entry", asdict(position) | {"mode": "paper", "fill_model": "caller_supplied"})
         return position
 
