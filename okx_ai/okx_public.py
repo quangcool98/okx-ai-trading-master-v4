@@ -7,7 +7,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-BASE_URL = "https://www.okx.com"
+BASE_URL = "https://openapi.okx.com"
 
 class OKXPublicError(RuntimeError):
     """Transport, HTTP, or OKX API error."""
