@@ -135,16 +135,21 @@ class PaperLedger:
         return position
 
     def attach_contract_metadata(
-        self, position_id: str, *, instrument_type: str, contract_type: str,
-        contract_value: float, contract_multiplier: float,
-        settlement_currency: str, metadata_fetched_at_ms: int,
-        metadata_source: str = "okx_public_rest",
+        self, position_id: str, *, instrument_id: str, quantity_unit: str,
+        instrument_type: str, contract_type: str, contract_value: float,
+        contract_multiplier: float, settlement_currency: str,
+        metadata_fetched_at_ms: int, metadata_source: str = "okx_public_rest",
     ) -> dict:
-        """Attach verified contract metadata to an existing PAPER position.
+        """Attach metadata only after explicit confirmation of contract units.
 
-        This is metadata persistence only: it does not reinterpret legacy quantity,
-        calculate PnL, or authorize execution.
+        Legacy quantity is ambiguous. Metadata lookup alone must never reinterpret
+        it as contracts. The exact instrument and unit must be confirmed.
+        This method does not calculate PnL or authorize execution.
         """
+        if not isinstance(instrument_id, str) or not instrument_id or instrument_id != self._position_instrument(position_id):
+            raise LedgerError("instrument_id must exactly match the persisted position instrument")
+        if quantity_unit != "contracts":
+            raise LedgerError("quantity_unit must be explicitly confirmed as contracts")
         if instrument_type not in {"SWAP", "FUTURES"}:
             raise LedgerError("instrument_type must be SWAP or FUTURES")
         if contract_type not in {"linear", "inverse"}:
@@ -162,14 +167,15 @@ class PaperLedger:
             if row is None or row["status"] != "open":
                 raise LedgerError("open position not found")
             db.execute(
-                """UPDATE positions SET quantity_unit='contracts', instrument_type=?,
+                """UPDATE positions SET quantity_unit=?, instrument_type=?,
                    contract_type=?, contract_value=?, contract_multiplier=?,
                    settlement_currency=?, metadata_source=?, metadata_fetched_at_ms=?
                    WHERE position_id=?""",
-                (instrument_type, contract_type, value, multiplier, settlement_currency,
+                (quantity_unit, instrument_type, contract_type, value, multiplier, settlement_currency,
                  metadata_source, metadata_fetched_at_ms, position_id),
             )
-            payload = {"position_id": position_id, "quantity_unit": "contracts",
+            payload = {"position_id": position_id, "instrument_id": instrument_id,
+                       "quantity_unit": quantity_unit,
                        "instrument_type": instrument_type, "contract_type": contract_type,
                        "contract_value": value, "contract_multiplier": multiplier,
                        "settlement_currency": settlement_currency,
@@ -177,6 +183,14 @@ class PaperLedger:
                        "metadata_fetched_at_ms": metadata_fetched_at_ms, "mode": "paper"}
             self._event(db, "paper_contract_metadata_attached", payload)
         return payload
+
+    def _position_instrument(self, position_id: str) -> str | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT instrument FROM positions WHERE position_id=? AND status='open'",
+                (position_id,),
+            ).fetchone()
+        return row["instrument"] if row else None
 
     def contract_positions(self) -> list[dict]:
         """Return only open positions with complete persisted contract metadata."""
