@@ -122,7 +122,8 @@ class PaperLedgerTests(unittest.TestCase):
         pos = self.ledger.open_position("BTC-USDT-SWAP", "long", 2, 50000, 0)
         with self.assertRaises(LedgerError):
             self.ledger.attach_contract_metadata(
-                pos.position_id, instrument_type="SWAP", contract_type="unknown",
+                pos.position_id, instrument_id="BTC-USDT-SWAP", quantity_unit="contracts",
+                instrument_type="SWAP", contract_type="unknown",
                 contract_value=0.01, contract_multiplier=1,
                 settlement_currency="USDT", metadata_fetched_at_ms=1800000000000,
             )
