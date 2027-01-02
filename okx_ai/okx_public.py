@@ -44,6 +44,7 @@ class Candle:
     volume: float
     quote_volume: float
     confirmed: bool
+    source: str = "okx_public_rest"
 
 class OKXPublicREST:
     """Stdlib-only read-only adapter for OKX public market data."""
@@ -115,7 +116,21 @@ class OKXPublicREST:
         result = []
         for row in rows:
             if len(row) < 9: continue
-            result.append(Candle(int(row[0]), *(self._number(row[i], f"candle[{i}]") for i in range(1, 8)), row[8] == "1"))
+            try:
+                # OKX candle layout: ts,o,h,l,c,vol,volCcy,volCcyQuote,confirm.
+                # The normalized quote volume is volCcyQuote (index 7), not volCcy (index 6).
+                result.append(Candle(
+                    timestamp_ms=int(row[0]),
+                    open=self._number(row[1], "open", True),
+                    high=self._number(row[2], "high", True),
+                    low=self._number(row[3], "low", True),
+                    close=self._number(row[4], "close", True),
+                    volume=self._number(row[5], "volume"),
+                    quote_volume=self._number(row[7], "quote_volume"),
+                    confirmed=row[8] == "1",
+                ))
+            except (ValueError, OKXPublicError):
+                continue
         return result
 
     def get_recent_trades(self, inst_id: str, limit: int = 100) -> list[dict[str, Any]]:
