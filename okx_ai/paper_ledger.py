@@ -208,6 +208,16 @@ class PaperLedger:
             row = db.execute("SELECT * FROM positions WHERE position_id=?", (position_id,)).fetchone()
             if row is None or row["status"] != "open":
                 raise LedgerError("open position not found")
+            # Legacy close accounting assumes quantity is an underlying-asset
+            # amount. Once a row is classified as contracts, that assumption is
+            # unsafe: contract-aware entry fees and inverse/linear settlement
+            # accounting are not yet persisted end-to-end. Fail closed rather
+            # than silently book an incorrect realized PnL.
+            if row["quantity_unit"] == "contracts":
+                raise LedgerError(
+                    "contract position close is blocked until contract-aware "
+                    "entry fee and settlement accounting is implemented"
+                )
             gross = (price - row["entry_price"]) * row["quantity"]
             if row["side"] == "short":
                 gross = -gross
