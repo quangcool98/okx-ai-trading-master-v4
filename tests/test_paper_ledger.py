@@ -71,7 +71,8 @@ class PaperLedgerTests(unittest.TestCase):
         # Legacy quantity is not silently inferred to be contracts.
         self.assertEqual(self.ledger.contract_positions(), [])
         attached = self.ledger.attach_contract_metadata(
-            pos.position_id, instrument_type="SWAP", contract_type="linear",
+            pos.position_id, instrument_id="BTC-USDT-SWAP", quantity_unit="contracts",
+            instrument_type="SWAP", contract_type="linear",
             contract_value=0.01, contract_multiplier=1,
             settlement_currency="USDT", metadata_fetched_at_ms=1800000000000,
         )
@@ -86,7 +87,8 @@ class PaperLedgerTests(unittest.TestCase):
     def test_contract_position_close_fails_closed_without_mutating_ledger(self):
         pos = self.ledger.open_position("BTC-USDT-SWAP", "long", 2, 50000, 0)
         self.ledger.attach_contract_metadata(
-            pos.position_id, instrument_type="SWAP", contract_type="linear",
+            pos.position_id, instrument_id="BTC-USDT-SWAP", quantity_unit="contracts",
+            instrument_type="SWAP", contract_type="linear",
             contract_value=0.01, contract_multiplier=1,
             settlement_currency="USDT", metadata_fetched_at_ms=1800000000000,
         )
@@ -96,6 +98,25 @@ class PaperLedgerTests(unittest.TestCase):
         snapshot = self.ledger.snapshot()
         self.assertEqual(snapshot["open_positions"][0]["status"], "open")
         self.assertEqual(len(self.ledger.events(100)), before_events)
+
+    def test_contract_metadata_requires_explicit_matching_instrument_and_unit(self):
+        pos = self.ledger.open_position("BTC-USDT-SWAP", "long", 2, 50000, 0)
+        common = dict(
+            instrument_type="SWAP", contract_type="linear",
+            contract_value=0.01, contract_multiplier=1,
+            settlement_currency="USDT", metadata_fetched_at_ms=1800000000000,
+        )
+        with self.assertRaisesRegex(LedgerError, "quantity_unit"):
+            self.ledger.attach_contract_metadata(
+                pos.position_id, instrument_id="BTC-USDT-SWAP",
+                quantity_unit="base_asset", **common,
+            )
+        with self.assertRaisesRegex(LedgerError, "instrument_id"):
+            self.ledger.attach_contract_metadata(
+                pos.position_id, instrument_id="ETH-USDT-SWAP",
+                quantity_unit="contracts", **common,
+            )
+        self.assertEqual(self.ledger.contract_positions(), [])
 
     def test_contract_metadata_rejects_invalid_or_closed_positions(self):
         pos = self.ledger.open_position("BTC-USDT-SWAP", "long", 2, 50000, 0)
@@ -108,7 +129,8 @@ class PaperLedgerTests(unittest.TestCase):
         closed = self.ledger.close_position(pos.position_id, 50100, 0)
         with self.assertRaises(LedgerError):
             self.ledger.attach_contract_metadata(
-                pos.position_id, instrument_type="SWAP", contract_type="linear",
+                pos.position_id, instrument_id="BTC-USDT-SWAP", quantity_unit="contracts",
+            instrument_type="SWAP", contract_type="linear",
                 contract_value=0.01, contract_multiplier=1,
                 settlement_currency="USDT", metadata_fetched_at_ms=1800000000000,
             )
