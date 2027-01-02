@@ -60,13 +60,37 @@ class PaperLedger:
                     side TEXT NOT NULL CHECK(side IN ('long','short')),
                     quantity REAL NOT NULL, entry_price REAL NOT NULL,
                     entry_fee REAL NOT NULL, opened_at TEXT NOT NULL,
-                    status TEXT NOT NULL CHECK(status IN ('open','closed'))
+                    status TEXT NOT NULL CHECK(status IN ('open','closed')),
+                    quantity_unit TEXT,
+                    instrument_type TEXT,
+                    contract_type TEXT,
+                    contract_value REAL,
+                    contract_multiplier REAL,
+                    settlement_currency TEXT,
+                    metadata_source TEXT,
+                    metadata_fetched_at_ms INTEGER
                 );
                 CREATE TABLE IF NOT EXISTS ledger_events (
                     event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL,
                     occurred_at TEXT NOT NULL, payload TEXT NOT NULL
                 );
             """)
+            # Backward-compatible additive migration. Legacy rows remain explicitly
+            # unclassified; never infer whether their quantity means coins or contracts.
+            existing_columns = {item["name"] for item in db.execute("PRAGMA table_info(positions)")}
+            additions = {
+                "quantity_unit": "TEXT",
+                "instrument_type": "TEXT",
+                "contract_type": "TEXT",
+                "contract_value": "REAL",
+                "contract_multiplier": "REAL",
+                "settlement_currency": "TEXT",
+                "metadata_source": "TEXT",
+                "metadata_fetched_at_ms": "INTEGER",
+            }
+            for column, sql_type in additions.items():
+                if column not in existing_columns:
+                    db.execute(f"ALTER TABLE positions ADD COLUMN {column} {sql_type}")
             row = db.execute("SELECT value FROM ledger_meta WHERE key='initial_equity'").fetchone()
             if row is None:
                 db.execute("INSERT INTO ledger_meta VALUES ('initial_equity', ?)", (str(equity),))
@@ -105,6 +129,63 @@ class PaperLedger:
                        (position.position_id, instrument, side, qty, price, fee, position.opened_at))
             self._event(db, "paper_entry", asdict(position) | {"mode": "paper", "fill_model": "caller_supplied"})
         return position
+
+    def attach_contract_metadata(
+        self, position_id: str, *, instrument_type: str, contract_type: str,
+        contract_value: float, contract_multiplier: float,
+        settlement_currency: str, metadata_fetched_at_ms: int,
+        metadata_source: str = "okx_public_rest",
+    ) -> dict:
+        """Attach verified contract metadata to an existing PAPER position.
+
+        This is metadata persistence only: it does not reinterpret legacy quantity,
+        calculate PnL, or authorize execution.
+        """
+        if instrument_type not in {"SWAP", "FUTURES"}:
+            raise LedgerError("instrument_type must be SWAP or FUTURES")
+        if contract_type not in {"linear", "inverse"}:
+            raise LedgerError("contract_type must be linear or inverse")
+        value = self._positive("contract_value", contract_value)
+        multiplier = self._positive("contract_multiplier", contract_multiplier)
+        if not settlement_currency or not isinstance(settlement_currency, str):
+            raise LedgerError("settlement_currency is required")
+        if isinstance(metadata_fetched_at_ms, bool) or not isinstance(metadata_fetched_at_ms, int) or metadata_fetched_at_ms <= 0:
+            raise LedgerError("metadata_fetched_at_ms must be a positive integer")
+        if metadata_source != "okx_public_rest":
+            raise LedgerError("metadata_source must be okx_public_rest")
+        with self._db() as db:
+            row = db.execute("SELECT status FROM positions WHERE position_id=?", (position_id,)).fetchone()
+            if row is None or row["status"] != "open":
+                raise LedgerError("open position not found")
+            db.execute(
+                """UPDATE positions SET quantity_unit='contracts', instrument_type=?,
+                   contract_type=?, contract_value=?, contract_multiplier=?,
+                   settlement_currency=?, metadata_source=?, metadata_fetched_at_ms=?
+                   WHERE position_id=?""",
+                (instrument_type, contract_type, value, multiplier, settlement_currency,
+                 metadata_source, metadata_fetched_at_ms, position_id),
+            )
+            payload = {"position_id": position_id, "quantity_unit": "contracts",
+                       "instrument_type": instrument_type, "contract_type": contract_type,
+                       "contract_value": value, "contract_multiplier": multiplier,
+                       "settlement_currency": settlement_currency,
+                       "metadata_source": metadata_source,
+                       "metadata_fetched_at_ms": metadata_fetched_at_ms, "mode": "paper"}
+            self._event(db, "paper_contract_metadata_attached", payload)
+        return payload
+
+    def contract_positions(self) -> list[dict]:
+        """Return only open positions with complete persisted contract metadata."""
+        with self._db() as db:
+            rows = db.execute(
+                """SELECT * FROM positions WHERE status='open'
+                   AND quantity_unit='contracts' AND instrument_type IS NOT NULL
+                   AND contract_type IS NOT NULL AND contract_value IS NOT NULL
+                   AND contract_multiplier IS NOT NULL AND settlement_currency IS NOT NULL
+                   AND metadata_source='okx_public_rest'
+                   AND metadata_fetched_at_ms IS NOT NULL ORDER BY opened_at"""
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     @staticmethod
     def _fee_rate(fee_rate: float) -> float:
