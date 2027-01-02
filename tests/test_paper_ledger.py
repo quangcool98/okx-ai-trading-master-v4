@@ -83,6 +83,20 @@ class PaperLedgerTests(unittest.TestCase):
         self.assertEqual(rows[0]["contract_type"], "linear")
         self.assertEqual(rows[0]["metadata_source"], "okx_public_rest")
 
+    def test_contract_position_close_fails_closed_without_mutating_ledger(self):
+        pos = self.ledger.open_position("BTC-USDT-SWAP", "long", 2, 50000, 0)
+        self.ledger.attach_contract_metadata(
+            pos.position_id, instrument_type="SWAP", contract_type="linear",
+            contract_value=0.01, contract_multiplier=1,
+            settlement_currency="USDT", metadata_fetched_at_ms=1800000000000,
+        )
+        before_events = len(self.ledger.events(100))
+        with self.assertRaisesRegex(LedgerError, "contract-aware"):
+            self.ledger.close_position(pos.position_id, 51000, 0)
+        snapshot = self.ledger.snapshot()
+        self.assertEqual(snapshot["open_positions"][0]["status"], "open")
+        self.assertEqual(len(self.ledger.events(100)), before_events)
+
     def test_contract_metadata_rejects_invalid_or_closed_positions(self):
         pos = self.ledger.open_position("BTC-USDT-SWAP", "long", 2, 50000, 0)
         with self.assertRaises(LedgerError):
